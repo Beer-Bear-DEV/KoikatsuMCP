@@ -10,8 +10,8 @@ A **Streamable HTTP MCP (`2025-03-26`) plugin + Blender/`.zipmod` pipeline** tha
 
 ## Quick Start
 
-1. **Download the Release ZIP**: Download **`KoikatsuMCP-v2.0.0.zip`** from the [Releases page](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest). (This archive contains only a top-level `BepInEx/` folder, so it will not clutter your game root directory.)
-2. **Extract to Game Root**: Extract **only `KoikatsuMCP-v2.0.0.zip`** directly into your Koikatsu installation folder (where `Koikatu.exe` is located). The resulting layout should look like this:
+1. **Download the Release ZIP**: Download **`KoikatsuMCP.zip`** from the [Releases page](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest). (This archive contains only a top-level `BepInEx/` folder, so it will not clutter your game root directory.)
+2. **Extract to Game Root**: Extract **only `KoikatsuMCP.zip`** directly into your Koikatsu installation folder (where `Koikatu.exe` is located). The resulting layout should look like this:
    ```text
    <KoikatsuDir>/
    └── BepInEx/
@@ -141,14 +141,14 @@ Because Claude Desktop's `claude_desktop_config.json` only supports local `stdio
 
 ## AI Skills Installation Guide (4 End-User Skills, Optional)
 
-The separate **`KoikatsuMCP-skills-v2.0.0.zip`** archive on the [Releases page](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest) (or the `skills/` folder in this repository) includes **4 end-user skills** that guide AI agents through KoikatsuMCP workflows:
+The separate **`KoikatsuMCP-skills.zip`** archive on the [Releases page](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest) (or the `skills/` folder in this repository) includes **4 end-user skills** that guide AI agents through KoikatsuMCP workflows:
 
 - `kk-sculpt-loop/SKILL.md` — Iterative face (52), body (44), and KKABMX sculpting with 2x2 turnaround inspection
 - `kk-lookdev-acc/SKILL.md` — 0.1 mm / 0.1° accessory placement, `HairAccessoryCustomizer`, and `MaterialEditor` v5 lookdev
 - `kk-mesh-delta/SKILL.md` — Real-time `cf_O_face`/`o_body_a` vertex delta sculpting with neck seam protection
 - `kk-blender-part/SKILL.md` — Blender reference import → custom hair/accessory modeling → live preview → `.zipmod` build
 
-Extract `KoikatsuMCP-skills-v2.0.0.zip` directly into your AI agent's skills directory (e.g., Antigravity `~/.gemini/config/skills/` or workspace `.agents/skills/`). (Do not place it in the game folder. `dev-skills/kk-mcp-dev/` in this repo is for C# plugin contributors only and is not needed for regular users.)
+Extract `KoikatsuMCP-skills.zip` directly into your AI agent's skills directory (e.g., Antigravity `~/.gemini/config/skills/` or workspace `.agents/skills/`). (Do not place it in the game folder. `dev-skills/kk-mcp-dev/` in this repo is for C# plugin contributors only and is not needed for regular users.)
 
 ---
 
@@ -179,9 +179,9 @@ powershell -ExecutionPolicy Bypass -File scripts\hot_reload.ps1
 # 3. Cold restart + 16-item E2E smoke test + LogOutput.log audit
 powershell -ExecutionPolicy Bypass -File scripts\dev_test.ps1
 
-# 4. Build and auto-verify both end-user Release ZIPs:
-#    - dist/KoikatsuMCP-v2.0.0.zip        (game root install, BepInEx/ only)
-#    - dist/KoikatsuMCP-skills-v2.0.0.zip (4 end-user AI skills)
+# 4. Build and auto-verify both end-user Release ZIPs under dist/
+#    - Game root install ZIP (BepInEx/ only)
+#    - 4 end-user AI skills ZIP
 powershell -ExecutionPolicy Bypass -File scripts\pack_release.ps1
 ```
 

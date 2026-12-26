@@ -10,8 +10,8 @@
 
 ## クイックスタート (Quick Start)
 
-1. **Release ZIP をダウンロード**: [Releases ページ](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)からゲーム導入用の **`KoikatsuMCP-v2.0.0.zip`** をダウンロードします。（このZIPには最上位に `BepInEx/` フォルダのみが含まれており、ゲームルートに不要なファイルを残しません。）
-2. **ゲームルートへ展開**: `Koikatu.exe` があるコイカツ！のインストールフォルダに **`KoikatsuMCP-v2.0.0.zip` のみ**をそのまま展開します。展開後は以下の構成になります。
+1. **Release ZIP をダウンロード**: [Releases ページ](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)からゲーム導入用の **`KoikatsuMCP.zip`** をダウンロードします。（このZIPには最上位に `BepInEx/` フォルダのみが含まれており、ゲームルートに不要なファイルを残しません。）
+2. **ゲームルートへ展開**: `Koikatu.exe` があるコイカツ！のインストールフォルダに **`KoikatsuMCP.zip` のみ**をそのまま展開します。展開後は以下の構成になります。
    ```text
    <KoikatsuDir>/
    └── BepInEx/
@@ -141,14 +141,14 @@ Claude Desktop の `claude_desktop_config.json` はローカル `stdio` 方式�
 
 ## AI スキル導入ガイド（一般ユーザー向け4種・任意）
 
-[Releases ページ](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)の別ファイル **`KoikatsuMCP-skills-v2.0.0.zip`**（または本リポジトリの `skills/` フォルダ）には、AIエージェントが KoikatsuMCP のワークフローを正確に実行するための**一般ユーザー向けスキル4種**が同梱されています。
+[Releases ページ](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)の別ファイル **`KoikatsuMCP-skills.zip`**（または本リポジトリの `skills/` フォルダ）には、AIエージェントが KoikatsuMCP のワークフローを正確に実行するための**一般ユーザー向けスキル4種**が同梱されています。
 
 - `kk-sculpt-loop/SKILL.md` — 顔（52）・体（44）・KKABMX の反復造形と2x2ターンアラウンド検収
 - `kk-lookdev-acc/SKILL.md` — アクセサリーの0.1mm/0.1°配置、`HairAccessoryCustomizer`、`MaterialEditor` v5 ルックデブ
 - `kk-mesh-delta/SKILL.md` — `cf_O_face`/`o_body_a` の首シーム保護付きリアルタイム頂点デルタ・スカルプト
 - `kk-blender-part/SKILL.md` — Blender リファレンス読み込み → カスタム髪/アクセ制作 → リアルタイムプレビュー → `.zipmod` ビルド
 
-`KoikatsuMCP-skills-v2.0.0.zip` を利用中の AI エージェントのスキルディレクトリ（例：Antigravity `~/.gemini/config/skills/` またはワークスペース `.agents/skills/`）へ展開して登録してください。（ゲームフォルダへ入れる必要はありません。リポジトリ内の `dev-skills/kk-mcp-dev/` は C# プラグイン開発者専用のため一般ユーザーは不要です。）
+`KoikatsuMCP-skills.zip` を利用中の AI エージェントのスキルディレクトリ（例：Antigravity `~/.gemini/config/skills/` またはワークスペース `.agents/skills/`）へ展開して登録してください。（ゲームフォルダへ入れる必要はありません。リポジトリ内の `dev-skills/kk-mcp-dev/` は C# プラグイン開発者専用のため一般ユーザーは不要です。）
 
 ---
 
@@ -179,9 +179,9 @@ powershell -ExecutionPolicy Bypass -File scripts\hot_reload.ps1
 # 3. コールド再起動 + 16種 E2E スモークテスト + LogOutput.log 監査
 powershell -ExecutionPolicy Bypass -File scripts\dev_test.ps1
 
-# 4. 一般ユーザー向け Release ZIP 2種の生成・自動検証
-#    - dist/KoikatsuMCP-v2.0.0.zip        (ゲームルート導入用、BepInEx/ のみ)
-#    - dist/KoikatsuMCP-skills-v2.0.0.zip (AI クライアント登録用スキル4種)
+# 4. 一般ユーザー向け Release ZIP 2種の生成・自動検証（dist/ 配下に出力）
+#    - ゲームルート導入用 ZIP（BepInEx/ のみ）
+#    - AI クライアント登録用スキル ZIP（4種）
 powershell -ExecutionPolicy Bypass -File scripts\pack_release.ps1
 ```
 

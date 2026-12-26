@@ -10,8 +10,8 @@
 
 ## 快速上手 (Quick Start)
 
-1. **下载发布包**：前往 [Releases 页面](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest) 下载游戏安装用 **`KoikatsuMCP-v2.0.0.zip`**。（该压缩包顶层仅包含 `BepInEx/` 目录，不会污染游戏根目录。）
-2. **解压到游戏根目录**：将 **`KoikatsuMCP-v2.0.0.zip`** 直接解压至 `Koikatu.exe` 所在的 Koikatsu 安装目录。解压后目录结构如下：
+1. **下载发布包**：前往 [Releases 页面](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest) 下载游戏安装用 **`KoikatsuMCP.zip`**。（该压缩包顶层仅包含 `BepInEx/` 目录，不会污染游戏根目录。）
+2. **解压到游戏根目录**：将 **`KoikatsuMCP.zip`** 直接解压至 `Koikatu.exe` 所在的 Koikatsu 安装目录。解压后目录结构如下：
    ```text
    <KoikatsuDir>/
    └── BepInEx/
@@ -141,14 +141,14 @@ Claude Desktop 的 `claude_desktop_config.json` 仅直接支持本地 `stdio` �
 
 ## AI 技能安装指南（普通用户向 4 项，可选）
 
-[Releases 页面](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)提供的独立压缩包 **`KoikatsuMCP-skills-v2.0.0.zip`**（或本仓库的 `skills/` 目录）包含 **4 个普通用户向技能**，可引导 AI Agent 严格遵循 KoikatsuMCP 工作流：
+[Releases 页面](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)提供的独立压缩包 **`KoikatsuMCP-skills.zip`**（或本仓库的 `skills/` 目录）包含 **4 个普通用户向技能**，可引导 AI Agent 严格遵循 KoikatsuMCP 工作流：
 
 - `kk-sculpt-loop/SKILL.md` — 脸部（52）、体型（44）与 KKABMX 迭代捏脸及 2x2 四视图验收
 - `kk-lookdev-acc/SKILL.md` — 饰品 0.1mm/0.1° 精密摆放、`HairAccessoryCustomizer` 与 `MaterialEditor` v5 材质调优
 - `kk-mesh-delta/SKILL.md` — `cf_O_face`/`o_body_a` 颈部接缝保护实时顶点 Delta 雕刻
 - `kk-blender-part/SKILL.md` — Blender 参考导入 → 自定义头发/饰品制作 → 实时预览 → `.zipmod` 构建
 
-将 `KoikatsuMCP-skills-v2.0.0.zip` 直接解压至你使用的 AI Agent 技能目录（例如 Antigravity `~/.gemini/config/skills/` 或工作区 `.agents/skills/`）即可。（无需放入游戏目录；仓库内的 `dev-skills/kk-mcp-dev/` 仅供 C# 插件开发者使用，普通用户无需安装。）
+将 `KoikatsuMCP-skills.zip` 直接解压至你使用的 AI Agent 技能目录（例如 Antigravity `~/.gemini/config/skills/` 或工作区 `.agents/skills/`）即可。（无需放入游戏目录；仓库内的 `dev-skills/kk-mcp-dev/` 仅供 C# 插件开发者使用，普通用户无需安装。）
 
 ---
 
@@ -179,9 +179,9 @@ powershell -ExecutionPolicy Bypass -File scripts\hot_reload.ps1
 # 3. 冷重启 + 16 项 E2E 冒烟测试 + LogOutput.log 审计
 powershell -ExecutionPolicy Bypass -File scripts\dev_test.ps1
 
-# 4. 生成并自动校验两份普通用户发布包：
-#    - dist/KoikatsuMCP-v2.0.0.zip        (游戏根目录安装用，仅含 BepInEx/)
-#    - dist/KoikatsuMCP-skills-v2.0.0.zip (AI 客户端技能注册用 4 项)
+# 4. 生成并自动校验两份普通用户发布包（输出至 dist/）
+#    - 游戏根目录安装用 ZIP（仅含 BepInEx/）
+#    - AI 客户端技能注册用 ZIP（4 项）
 powershell -ExecutionPolicy Bypass -File scripts\pack_release.ps1
 ```
 

@@ -10,8 +10,8 @@ Koikatsu 본편(**KK / Unity 5.6.2f1 / Mono .NET 3.5 / BepInEx 5**) CharaMaker�
 
 ## Quick Start
 
-1. **Release ZIP 다운로드**: [Releases 페이지](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)에서 게임 설치용 **`KoikatsuMCP-v2.0.0.zip`**을 내려받습니다. (이 ZIP은 최상단에 `BepInEx/` 폴더만 포함되어 게임 루트에 불필요한 파일을 남기지 않습니다.)
-2. **게임 루트에 압축 해제**: `Koikatu.exe`가 있는 Koikatsu 설치 폴더에 **`KoikatsuMCP-v2.0.0.zip`만** 그대로 압축을 풉니다. 설치 후 아래 구조가 만들어집니다.
+1. **Release ZIP 다운로드**: [Releases 페이지](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)에서 게임 설치용 **`KoikatsuMCP.zip`**을 내려받습니다. (이 ZIP은 최상단에 `BepInEx/` 폴더만 포함되어 게임 루트에 불필요한 파일을 남기지 않습니다.)
+2. **게임 루트에 압축 해제**: `Koikatu.exe`가 있는 Koikatsu 설치 폴더에 **`KoikatsuMCP.zip`만** 그대로 압축을 풉니다. 설치 후 아래 구조가 만들어집니다.
    ```text
    <KoikatsuDir>/
    └── BepInEx/
@@ -141,14 +141,14 @@ Claude Desktop의 `claude_desktop_config.json`은 로컬 `stdio` 방식만 직�
 
 ## AI 스킬 설치 가이드 (일반 유저용 4종, 선택)
 
-[Releases 페이지](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)의 별도 배포 파일 **`KoikatsuMCP-skills-v2.0.0.zip`**(또는 이 레포의 `skills/` 폴더)에는 AI 에이전트가 KoikatsuMCP 워크플로우를 정확히 따르도록 돕는 **일반 유저용 스킬 4종**이 들어 있습니다.
+[Releases 페이지](https://github.com/Beer-Bear-DEV/KoikatsuMCP/releases/latest)의 별도 배포 파일 **`KoikatsuMCP-skills.zip`**(또는 이 레포의 `skills/` 폴더)에는 AI 에이전트가 KoikatsuMCP 워크플로우를 정확히 따르도록 돕는 **일반 유저용 스킬 4종**이 들어 있습니다.
 
 - `kk-sculpt-loop/SKILL.md` — 얼굴(52)·체형(44)·KKABMX 반복 조형 및 2x2 턴어라운드 검수
 - `kk-lookdev-acc/SKILL.md` — 악세서리 0.1mm/0.1° 배치, `HairAccessoryCustomizer`, `MaterialEditor` v5 룩데브
 - `kk-mesh-delta/SKILL.md` — `cf_O_face`/`o_body_a` 목 심 보호 실시간 버텍스 델타 스컬프팅
 - `kk-blender-part/SKILL.md` — Blender 레퍼런스 로드 → 커스텀 헤어/악세 제작 → 실시간 프리뷰 → `.zipmod` 빌드
 
-`KoikatsuMCP-skills-v2.0.0.zip`을 사용 중인 AI 에이전트의 스킬 디렉터리(예: Antigravity `~/.gemini/config/skills/` 또는 워크스페이스 `.agents/skills/`)에 바로 압축 해제해 등록하세요. (게임 폴더에는 넣을 필요가 없으며, 레포의 `dev-skills/kk-mcp-dev/`는 C# 플러그인 기여자 전용이므로 일반 유저는 설치하지 않아도 됩니다.)
+`KoikatsuMCP-skills.zip`을 사용 중인 AI 에이전트의 스킬 디렉터리(예: Antigravity `~/.gemini/config/skills/` 또는 워크스페이스 `.agents/skills/`)에 바로 압축 해제해 등록하세요. (게임 폴더에는 넣을 필요가 없으며, 레포의 `dev-skills/kk-mcp-dev/`는 C# 플러그인 기여자 전용이므로 일반 유저는 설치하지 않아도 됩니다.)
 
 ---
 
@@ -179,9 +179,9 @@ powershell -ExecutionPolicy Bypass -File scripts\hot_reload.ps1
 # 3. 콜드 재시작 + 16종 E2E 스모크 테스트 + LogOutput.log 감사
 powershell -ExecutionPolicy Bypass -File scripts\dev_test.ps1
 
-# 4. 일반 유저용 Release ZIP 2종 생성 및 자동 검증
-#    - dist/KoikatsuMCP-v2.0.0.zip        (게임 루트 설치용, BepInEx/ 전용)
-#    - dist/KoikatsuMCP-skills-v2.0.0.zip (AI 클라이언트 스킬 등록용 4종)
+# 4. 일반 유저용 Release ZIP 2종 생성 및 자동 검증 (dist/ 하위 출력)
+#    - 게임 루트 설치용 ZIP (BepInEx/ 전용)
+#    - AI 클라이언트 스킬 등록용 ZIP (4종)
 powershell -ExecutionPolicy Bypass -File scripts\pack_release.ps1
 ```
 
