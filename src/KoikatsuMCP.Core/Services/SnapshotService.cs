@@ -19,6 +19,9 @@ namespace KoikatsuMCP.Core.Services
         public List<object> AbmxModifiers;
         public List<object> Accessories;
         public Dictionary<string, object> MeshDeltas;
+        public Dictionary<string, object> Expression;
+        public Dictionary<string, object> HairParts;
+        public Dictionary<string, object> FaceParts;
     }
 
     public sealed class SnapshotService
@@ -30,6 +33,8 @@ namespace KoikatsuMCP.Core.Services
         private readonly AbmxService _abmxService;
         private readonly AccessoryService _accessoryService;
         private readonly MeshDeltaService _meshDeltaService;
+        private readonly ExpressionService _expressionService;
+        private readonly HairFacePartService _hairFacePartService;
         private readonly Dictionary<string, SnapshotRecord> _memorySnapshots =
             new Dictionary<string, SnapshotRecord>(StringComparer.OrdinalIgnoreCase);
 
@@ -39,7 +44,9 @@ namespace KoikatsuMCP.Core.Services
             ShapeParamService shapeService,
             AbmxService abmxService,
             AccessoryService accessoryService,
-            MeshDeltaService meshDeltaService)
+            MeshDeltaService meshDeltaService,
+            ExpressionService expressionService,
+            HairFacePartService hairFacePartService)
         {
             _host = host;
             _context = context;
@@ -47,6 +54,8 @@ namespace KoikatsuMCP.Core.Services
             _abmxService = abmxService;
             _accessoryService = accessoryService;
             _meshDeltaService = meshDeltaService;
+            _expressionService = expressionService;
+            _hairFacePartService = hairFacePartService;
         }
 
         private string SnapshotsDir
@@ -69,6 +78,9 @@ namespace KoikatsuMCP.Core.Services
             List<object> abmx = _abmxService != null ? _abmxService.ExportSnapshot(chaCtrl) : new List<object>();
             List<object> accs = _accessoryService != null ? _accessoryService.ExportAccessoriesSnapshot(chaCtrl) : new List<object>();
             Dictionary<string, object> deltas = _meshDeltaService != null ? _meshDeltaService.ExportActiveDeltasPayload("all") : new Dictionary<string, object>();
+            Dictionary<string, object> expr = _expressionService != null ? _expressionService.ExportSnapshot(chaCtrl) : new Dictionary<string, object>();
+            Dictionary<string, object> hairParts = _hairFacePartService != null ? _hairFacePartService.ExportHairSnapshot(chaCtrl) : new Dictionary<string, object>();
+            Dictionary<string, object> faceParts = _hairFacePartService != null ? _hairFacePartService.ExportFaceSnapshot(chaCtrl) : new Dictionary<string, object>();
 
             var rec = new SnapshotRecord
             {
@@ -81,7 +93,10 @@ namespace KoikatsuMCP.Core.Services
                 BustWeight = chaCtrl.fileBody.bustWeight,
                 AbmxModifiers = abmx,
                 Accessories = accs,
-                MeshDeltas = deltas
+                MeshDeltas = deltas,
+                Expression = expr,
+                HairParts = hairParts,
+                FaceParts = faceParts
             };
 
             _memorySnapshots[snapName] = rec;
@@ -104,6 +119,9 @@ namespace KoikatsuMCP.Core.Services
                 { "abmxCount", abmx.Count },
                 { "accessorySlotCount", accs.Count },
                 { "meshDeltaCount", deltas.Count },
+                { "hasExpression", expr.Count > 0 },
+                { "hasHairParts", hairParts.Count > 0 },
+                { "hasFaceParts", faceParts.Count > 0 },
                 { "savedToDisk", saveToDisk },
                 { "filePath", filePath ?? string.Empty }
             };
@@ -180,7 +198,10 @@ namespace KoikatsuMCP.Core.Services
             bool restoreBody,
             bool restoreAbmx,
             bool restoreAccessories,
-            bool restoreMeshDeltas)
+            bool restoreMeshDeltas,
+            bool restoreExpression = true,
+            bool restoreHairParts = true,
+            bool restoreFaceParts = true)
         {
             if (string.IsNullOrEmpty(name))
             {
@@ -195,6 +216,19 @@ namespace KoikatsuMCP.Core.Services
                 throw new FileNotFoundException("Snapshot not found: " + safeName);
             }
 
+            // Restore face parts first so any head_id ChangeHead reload happens before sliders, expression, and mesh deltas.
+            bool restoredFaceParts = false;
+            if (restoreFaceParts && _hairFacePartService != null && rec.FaceParts != null && rec.FaceParts.Count > 0)
+            {
+                restoredFaceParts = _hairFacePartService.RestoreFaceSnapshot(chaCtrl, rec.FaceParts);
+            }
+
+            int restoredHairParts = 0;
+            if (restoreHairParts && _hairFacePartService != null && rec.HairParts != null && rec.HairParts.Count > 0)
+            {
+                restoredHairParts = _hairFacePartService.RestoreHairSnapshot(chaCtrl, rec.HairParts);
+            }
+
             if (restoreFace && rec.FaceValues != null)
             {
                 _shapeService.ApplyFaceArray(chaCtrl, rec.FaceValues);
@@ -202,6 +236,12 @@ namespace KoikatsuMCP.Core.Services
             if (restoreBody && rec.BodyValues != null)
             {
                 _shapeService.ApplyBodyArray(chaCtrl, rec.BodyValues, rec.BustSoftness, rec.BustWeight);
+            }
+
+            bool restoredExpression = false;
+            if (restoreExpression && _expressionService != null && rec.Expression != null && rec.Expression.Count > 0)
+            {
+                restoredExpression = _expressionService.RestoreSnapshot(chaCtrl, rec.Expression);
             }
 
             int restoredAbmx = 0;
@@ -232,7 +272,10 @@ namespace KoikatsuMCP.Core.Services
                 { "bodyCount", rec.BodyValues != null ? rec.BodyValues.Length : 0 },
                 { "restoredAbmxCount", restoredAbmx },
                 { "restoredAccessoryCount", restoredAccs },
-                { "restoredMeshDeltaCount", restoredDeltas }
+                { "restoredMeshDeltaCount", restoredDeltas },
+                { "restoredExpression", restoredExpression },
+                { "restoredHairPartCount", restoredHairParts },
+                { "restoredFaceParts", restoredFaceParts }
             };
         }
 
@@ -288,7 +331,7 @@ namespace KoikatsuMCP.Core.Services
 
             return new Dictionary<string, object>
             {
-                { "schemaVersion", 2 },
+                { "schemaVersion", 3 },
                 { "name", rec.Name },
                 { "createdAt", rec.CreatedAt },
                 { "characterName", rec.CharacterName },
@@ -298,7 +341,10 @@ namespace KoikatsuMCP.Core.Services
                 { "bustWeight", rec.BustWeight },
                 { "abmxModifiers", rec.AbmxModifiers ?? new List<object>() },
                 { "accessories", rec.Accessories ?? new List<object>() },
-                { "meshDeltas", rec.MeshDeltas ?? new Dictionary<string, object>() }
+                { "meshDeltas", rec.MeshDeltas ?? new Dictionary<string, object>() },
+                { "expression", rec.Expression ?? new Dictionary<string, object>() },
+                { "hairParts", rec.HairParts ?? new Dictionary<string, object>() },
+                { "faceParts", rec.FaceParts ?? new Dictionary<string, object>() }
             };
         }
 
@@ -313,7 +359,10 @@ namespace KoikatsuMCP.Core.Services
                 BustWeight = JsonArgs.GetFloat(obj, "bustWeight", 0.5f),
                 AbmxModifiers = JsonArgs.AsList(obj.ContainsKey("abmxModifiers") ? obj["abmxModifiers"] : null),
                 Accessories = JsonArgs.AsList(obj.ContainsKey("accessories") ? obj["accessories"] : null),
-                MeshDeltas = JsonArgs.AsObject(obj.ContainsKey("meshDeltas") ? obj["meshDeltas"] : null)
+                MeshDeltas = JsonArgs.AsObject(obj.ContainsKey("meshDeltas") ? obj["meshDeltas"] : null),
+                Expression = JsonArgs.AsObject(obj.ContainsKey("expression") ? obj["expression"] : null),
+                HairParts = JsonArgs.AsObject(obj.ContainsKey("hairParts") ? obj["hairParts"] : (obj.ContainsKey("hair_parts") ? obj["hair_parts"] : null)),
+                FaceParts = JsonArgs.AsObject(obj.ContainsKey("faceParts") ? obj["faceParts"] : (obj.ContainsKey("face_parts") ? obj["face_parts"] : null))
             };
 
             var faceList = JsonArgs.AsList(obj.ContainsKey("faceValues") ? obj["faceValues"] : null);

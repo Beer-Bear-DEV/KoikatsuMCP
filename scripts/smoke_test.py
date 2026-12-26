@@ -127,7 +127,7 @@ def wait_for_maker(client, timeout_sec=90):
 def run_tests(base_url, proof_dir, expect_hot_reload=False):
     client = McpClient(base_url)
 
-    print("[1/16] Testing /health & MCP initialize / tools/list / ping...")
+    print("[1/19] Testing /health & MCP initialize / tools/list / ping...")
     code, health = client.http_json("GET", "/health")
     assert code == 200 and health["ok"], f"/health failed: {health}"
 
@@ -166,13 +166,18 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         "set_body_preview_mode",
         "export_rig_reference", "preview_custom_mesh", "update_custom_preview",
         "clear_custom_preview", "build_zipmod",
+        # v2.1 expression, catalog, hair & face parts
+        "get_expression", "set_expression",
+        "list_part_catalog",
+        "get_hair_parts", "set_hair_parts",
+        "get_face_parts", "set_face_parts",
     }
     missing = required - tool_names
     assert not missing, f"Missing required MCP tools: {missing}"
     assert client.call_tool("ping")["pong"] is True
     print(f"  PASS ({len(tool_names)} MCP tools registered)")
 
-    print("[2/16] Waiting for CharaMaker active character...")
+    print("[2/19] Waiting for CharaMaker active character...")
     st = wait_for_maker(client)
     print(f"  PASS (scene={st['activeScene']}, char='{st['characterName']}', ME={st['materialEditorAvailable']}, ABMX={st['abmxAvailable']}, HairAcc={st['hairAccessoryCustomizerAvailable']})")
     assert st["faceParamCount"] == 52 and st["bodyParamCount"] == 44
@@ -180,15 +185,20 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     for env_key in ("pluginDir", "gameRootDir", "modsDir", "userDataMcpDir", "blenderToolsDir", "blenderTools", "detectedBlenderExe", "detectedPythonExe", "pythonZipmodReady"):
         assert env_key in st, f"get_status missing Wave 2 environment key: {env_key}"
 
-    print("[3/16] v1: Testing save_snapshot (v2 schema) & list_snapshots...")
+    print("[3/19] v1: Testing save_snapshot (v3 schema) & list_snapshots...")
     snap_name = "smoke_v2_baseline"
     snap = client.call_tool("save_snapshot", {"name": snap_name, "saveToDisk": True})
     assert snap["ok"] and snap["faceCount"] == 52 and snap["bodyCount"] == 44
+    assert snap.get("hasExpression") is True and snap.get("hasHairParts") is True and snap.get("hasFaceParts") is True
     assert os.path.isfile(snap["filePath"])
+    with open(snap["filePath"], "r", encoding="utf-8") as sf:
+        snap_disk = json.load(sf)
+    assert snap_disk.get("schemaVersion") == 3
+    assert "expression" in snap_disk and "hairParts" in snap_disk and "faceParts" in snap_disk
     assert any(s["name"] == snap_name for s in client.call_tool("list_snapshots")["snapshots"])
     print(f"  PASS (saved {snap['filePath']})")
 
-    print("[4/16] v1: Testing get_face_params & set_face_params...")
+    print("[4/19] v1: Testing get_face_params & set_face_params...")
     face_before = client.call_tool("get_face_params")
     orig_34 = next(p["value"] for p in face_before["params"] if p["index"] == 34)
     test_34 = round(0.87 if abs(orig_34 - 0.87) > 0.05 else 0.33, 3)
@@ -198,7 +208,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert abs(cur_34 - test_34) < 1e-3
     print(f"  PASS (face[34]: {orig_34} -> {cur_34})")
 
-    print("[5/16] v1: Testing get_body_params & set_body_params...")
+    print("[5/19] v1: Testing get_body_params & set_body_params...")
     body_before = client.call_tool("get_body_params")
     orig_0 = next(p["value"] for p in body_before["params"] if p["index"] == 0)
     test_0 = round(0.77 if abs(orig_0 - 0.77) > 0.05 else 0.42, 3)
@@ -207,14 +217,14 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert abs(cur_0 - test_0) < 1e-3
     print(f"  PASS (body[0]: {orig_0} -> {cur_0})")
 
-    print("[6/16] v1: Testing restore_snapshot rollback...")
+    print("[6/19] v1: Testing restore_snapshot rollback...")
     assert client.call_tool("restore_snapshot", {"name": snap_name})["ok"]
     r34 = next(p["value"] for p in client.call_tool("get_face_params")["params"] if p["index"] == 34)
     r0 = next(p["value"] for p in client.call_tool("get_body_params")["params"] if p["index"] == 0)
     assert abs(r34 - orig_34) < 1e-3 and abs(r0 - orig_0) < 1e-3
     print(f"  PASS (face[34]={r34}, body[0]={r0} restored)")
 
-    print("[7/16] v1: Testing Material Editor (list, get_properties, set color/float/tex/shader + reset)...")
+    print("[7/19] v1: Testing Material Editor (list, get_properties, set color/float/tex/shader + reset)...")
     mats = client.call_tool("list_materials")
     assert mats["materialCount"] > 0 and client.call_tool("list_shaders")["count"] > 0
     target_mat, target_props = None, None
@@ -244,7 +254,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         assert client.call_tool("reset_material_property", {**bt, "propertyType": pt, "propertyName": pn})["ok"]
     print(f"  PASS ({target_mat['objectType']}[{target_mat['slot']}]:{target_mat['materialName']})")
 
-    print("[8/16] v1+v2: Testing get_camera, set_camera presets, & capture_screenshot...")
+    print("[8/19] v1+v2: Testing get_camera, set_camera presets, & capture_screenshot...")
     cam = client.call_tool("set_camera", {"preset": "face_34_left"})
     assert cam["ok"] and abs(cam["yaw"] - 145.0) < 1.0
     cam_read = client.call_tool("get_camera")
@@ -253,7 +263,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert shot_meta["ok"] and base64.b64decode(b64_png)[:8] == b"\x89PNG\r\n\x1a\n"
     print(f"  PASS (yaw={cam_read['yaw']}, fov={cam_read['fov']}, screenshot={shot_meta['bytes']}B)")
 
-    print("[9/16] v2 Smoke #1: Testing capture_turnaround (face & full 4-view + 2x2 contact sheet)...")
+    print("[9/19] v2 Smoke #1: Testing capture_turnaround (face & full 4-view + 2x2 contact sheet)...")
     ta_face = client.call_tool("capture_turnaround", {
         "mode": "face",
         "angles": ["front", "34_left", "side_left", "back"],
@@ -277,7 +287,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert ta_full["ok"] and len(ta_full["images"]) == 4 and os.path.isfile(ta_full["gridPath"])
     print(f"  PASS (face grid={ta_face['gridPath']}, full grid={ta_full['gridPath']})")
 
-    print("[10/16] v2 Smoke #2: Testing accessories + set_accessory_transform + HairAccessoryCustomizer...")
+    print("[10/19] v2 Smoke #2: Testing accessories + set_accessory_transform + HairAccessoryCustomizer...")
     acc_all = client.call_tool("list_accessories", {"include_empty": True})
     assert acc_all["ok"] and acc_all["totalSlots"] >= 20
     # Find an empty slot so we don't clobber an existing slot
@@ -312,7 +322,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert un_eq["ok"] and un_eq["type"] == 120
     print(f"  PASS (slot={empty_slot}: equip ao_head#20, 0.1mm transform, color, HairAccessoryCustomizer matchHair=True/gloss=False, unequip)")
 
-    print("[11/16] v2 Smoke #3: Testing KKABMX face + body bones & snapshot rollback...")
+    print("[11/19] v2 Smoke #3: Testing KKABMX face + body bones & snapshot rollback...")
     head_bones = client.call_tool("list_abmx_bones", {"category": "head"})
     body_bones = client.call_tool("list_abmx_bones", {"category": "body"})
     limb_bones = client.call_tool("list_abmx_bones", {"category": "limbs"})
@@ -340,7 +350,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert abs(abmx_restored["modifiers"][0]["scale"][0] - orig_head_scl[0]) < 1e-3
     print(f"  PASS (bones head={head_bones['count']}, body={body_bones['count']}, limbs={limb_bones['count']}; cf_s_head/waist/shoulders modified & rolled back)")
 
-    print("[12/16] v2 Smoke #4: Testing face & body mesh vertex deltas + neck seam protection + preset + body preview mode...")
+    print("[12/19] v2 Smoke #4: Testing face & body mesh vertex deltas + neck seam protection + preset + body preview mode...")
     meshes = client.call_tool("list_character_meshes")
     mesh_names = {m["name"] for m in meshes["meshes"]}
     assert "cf_O_face" in mesh_names and "o_body_a" in mesh_names, f"Expected cf_O_face & o_body_a in {mesh_names}"
@@ -401,7 +411,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         os.remove(preset_res["filePath"])
     print(f"  PASS (face seam={face_exp['neckSeamVertexCount']}, body seam={body_exp['neckSeamVertexCount']}; 5/5 seam deltas locked; preset+reset OK)")
 
-    print("[13/16] v2 Smoke #5: Testing export_rig_reference + live preview_custom_mesh + turnaround + clear...")
+    print("[13/19] v2 Smoke #5: Testing export_rig_reference + live preview_custom_mesh + turnaround + clear...")
     ref_dir = os.path.join(proof_dir, "rig_ref")
     rig_res = client.call_tool("export_rig_reference", {"output_dir": ref_dir, "include_body": True, "include_existing_hair": False})
     assert rig_res["ok"] and rig_res["boneCount"] >= 10 and os.path.isfile(rig_res["rigReferencePath"])
@@ -444,7 +454,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert clr_res["ok"] and clr_res["removedCount"] == 1
     print(f"  PASS (rig bones={rig_res['boneCount']}, preview attached -> 4-view grid={ta_prev['gridPath']} -> cleared & hair restored)")
 
-    print("[14/16] v2 Smoke #6: Testing build_zipmod for ao_head & bo_hair_o + full integrity validation...")
+    print("[14/19] v2 Smoke #6: Testing build_zipmod for ao_head & bo_hair_o + full integrity validation...")
     zip_acc = os.path.join(proof_dir, "test_ao_head_950901.zipmod")
     zip_hair = os.path.join(proof_dir, "test_bo_hair_o_950902.zipmod")
 
@@ -475,10 +485,198 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert z2["validation"]["manifest"]["valid"] and z2["validation"]["csv"]["valid"] and z2["validation"]["unity3d"]["valid"]
     print(f"  PASS (ao_head={z1['zipmodBytes']}B [{z1['backend']}], bo_hair_o={z2['zipmodBytes']}B; manifest+CSV+UnityFS+UnityPy verified)")
 
+    print("[15/19] v2.1: Testing get_expression & set_expression (partial update, blink off, clamp guard)...")
+    expr_orig = client.call_tool("get_expression")
+    assert expr_orig["ok"] and expr_orig["eyebrow_max_ptn"] > 0 and expr_orig["eyes_max_ptn"] > 0 and expr_orig["mouth_max_ptn"] > 0
+    assert "ranges" in expr_orig and "eyebrow_ptn" in expr_orig["ranges"]
+
+    target_eb = 1 if expr_orig["eyebrow_ptn"] != 1 else 2
+    target_ey = 1 if expr_orig["eyes_ptn"] != 1 else 2
+    target_mo = 1 if expr_orig["mouth_ptn"] != 1 else 2
+    target_le = 3 if expr_orig["look_eyes_ptn"] != 3 else 1
+    target_ln = 3 if expr_orig["look_neck_ptn"] != 3 else 1
+
+    expr_set = client.call_tool("set_expression", {
+        "eyebrow_ptn": target_eb,
+        "eyes_ptn": target_ey,
+        "eyes_open": 0.55,
+        "eyes_blink": False,
+        "mouth_ptn": target_mo,
+        "mouth_open": 0.42,
+        "look_eyes_ptn": target_le,
+        "look_neck_ptn": target_ln,
+    })
+    assert expr_set["ok"] and expr_set["updatedCount"] == 8
+    expr_check = client.call_tool("get_expression")
+    assert expr_check["eyebrow_ptn"] == target_eb
+    assert expr_check["eyes_ptn"] == target_ey
+    assert expr_check["eyes_blink"] is False
+    assert abs(expr_check["eyes_open"] - 0.55) < 1e-3
+    assert expr_check["mouth_ptn"] == target_mo
+    assert expr_check["mouth_fixed"] is True
+    assert abs(expr_check["mouth_open"] - 0.42) < 1e-3
+    assert expr_check["look_eyes_ptn"] == target_le
+    assert expr_check["look_neck_ptn"] == target_ln
+
+    # Out-of-range clamp verification
+    expr_clamp = client.call_tool("set_expression", {"eyebrow_ptn": 9999, "eyes_open": 2.5})
+    assert expr_clamp["ok"] and expr_clamp["eyebrow_ptn"] == expr_orig["eyebrow_max_ptn"]
+    assert abs(expr_clamp["eyes_open"] - 1.0) < 1e-3
+    assert len(expr_clamp.get("warnings", [])) >= 2
+    print(f"  PASS (eyebrow 0..{expr_orig['eyebrow_max_ptn']}, eyes 0..{expr_orig['eyes_max_ptn']}, mouth 0..{expr_orig['mouth_max_ptn']}; blink/open/gaze/clamp OK)")
+
+    print("[16/19] v2.1: Testing list_part_catalog across all 13 aliases (pagination, search, mod metadata)...")
+    catalog_aliases = [
+        "hair_back", "hair_front", "hair_side", "hair_ext",
+        "head", "eyebrow", "eyelashes", "eye",
+        "eye_hl_up", "eye_hl_down", "cheek", "eyeshadow", "lip",
+    ]
+    catalog_samples = {}
+    for alias in catalog_aliases:
+        cat_res = client.call_tool("list_part_catalog", {"category": alias, "offset": 0, "limit": 10})
+        assert cat_res["ok"] and cat_res["total_count"] > 0 and len(cat_res["items"]) > 0, f"Empty catalog for {alias}: {cat_res}"
+        first_item = cat_res["items"][0]
+        for k in ("id", "name", "manifest", "is_mod"):
+            assert k in first_item, f"Catalog item missing '{k}': {first_item}"
+        catalog_samples[alias] = cat_res["items"]
+
+    # Pagination & limit cap check
+    page_a = client.call_tool("list_part_catalog", {"category": "hair_front", "offset": 0, "limit": 5})
+    page_b = client.call_tool("list_part_catalog", {"category": "hair_front", "offset": 1, "limit": 5})
+    assert page_a["limit"] == 5 and len(page_a["items"]) > 1
+    assert page_b["items"][0]["id"] == page_a["items"][1]["id"]
+    capped = client.call_tool("list_part_catalog", {"category": "hair_front", "offset": 0, "limit": 500})
+    assert capped["limit"] == 200 and len(capped["items"]) <= 200
+
+    # Case-insensitive search check
+    sample_target = next((it for it in catalog_samples["hair_front"] if it["name"]), catalog_samples["hair_front"][0])
+    needle = sample_target["name"][:3] if sample_target["name"] else str(sample_target["id"])
+    searched = client.call_tool("list_part_catalog", {"category": "hair_front", "search": needle.lower(), "limit": 50})
+    assert searched["ok"] and searched["total_count"] >= 1
+    assert any(it["id"] == sample_target["id"] for it in searched["items"])
+
+    bad_cat_res, _ = client.call_tool("list_part_catalog", {"category": "nonexistent_category_xyz"}, allow_error=True)
+    assert bad_cat_res.get("isError") is True
+    print(f"  PASS (all 13 categories populated, pagination+limit cap 200+search '{needle}' verified)")
+
+    print("[17/19] v2.1: Testing get/set_hair_parts, get/set_face_parts & unified v3 snapshot rollback...")
+    hair_orig = client.call_tool("get_hair_parts")
+    face_orig = client.call_tool("get_face_parts")
+    assert hair_orig["ok"] and len(hair_orig["parts"]) == 4 and face_orig["ok"]
+
+    alt_front = next((it["id"] for it in catalog_samples["hair_front"] if it["id"] != hair_orig["front"]["id"]), hair_orig["front"]["id"])
+    gloss_cat = client.call_tool("list_part_catalog", {"category": "hair_gloss", "limit": 10})
+    alt_gloss = next((it["id"] for it in gloss_cat["items"] if it["id"] != hair_orig["gloss_id"]), hair_orig["gloss_id"])
+    hair_set = client.call_tool("set_hair_parts", {
+        "gloss_id": alt_gloss,
+        "front": {
+            "id": alt_front,
+            "base_color": "#CC4488",
+            "start_color": "#EE88BB",
+            "end_color": "#772255",
+            "outline_color": "#331122",
+            "acs_color": ["#22CC88", "#FFCC22"],
+            "length": 0.65,
+        }
+    })
+    assert hair_set["ok"] and "front" in hair_set["updatedSlots"] and hair_set["glossUpdated"] is True
+    hair_check = client.call_tool("get_hair_parts")
+    assert hair_check["gloss_id"] == alt_gloss
+    assert hair_check["front"]["id"] == alt_front
+    assert hair_check["front"]["base_color"]["hex"].startswith("#CC4488")
+    assert hair_check["front"]["start_color"]["hex"].startswith("#EE88BB")
+    assert hair_check["front"]["end_color"]["hex"].startswith("#772255")
+    assert hair_check["front"]["outline_color"]["hex"].startswith("#331122")
+    assert hair_check["front"]["acs_color"][0]["hex"].startswith("#22CC88")
+    assert abs(hair_check["front"]["length"] - 0.65) < 1e-3
+
+    bad_hair_res, _ = client.call_tool("set_hair_parts", {"front": {"id": 9999999}}, allow_error=True)
+    assert bad_hair_res.get("isError") is True
+
+    alt_head = next((it["id"] for it in catalog_samples["head"] if it["id"] != face_orig["head_id"]), face_orig["head_id"])
+    alt_eyebrow = next((it["id"] for it in catalog_samples["eyebrow"] if it["id"] != face_orig["eyebrow_id"]), face_orig["eyebrow_id"])
+    alt_lash = next((it["id"] for it in catalog_samples["eyelashes"] if it["id"] != face_orig["eyelashes_id"]), face_orig["eyelashes_id"])
+    alt_eye = next((it["id"] for it in catalog_samples["eye"] if it["id"] != face_orig["eye_left"]["id"]), face_orig["eye_left"]["id"])
+    alt_cheek = next((it["id"] for it in catalog_samples["cheek"] if it["id"] != face_orig["cheek_id"]), face_orig["cheek_id"])
+    alt_shadow = next((it["id"] for it in catalog_samples["eyeshadow"] if it["id"] != face_orig["eyeshadow_id"]), face_orig["eyeshadow_id"])
+    alt_lip = next((it["id"] for it in catalog_samples["lip"] if it["id"] != face_orig["lip_id"]), face_orig["lip_id"])
+    toggled_tooth = not face_orig["double_tooth"]
+
+    face_set = client.call_tool("set_face_parts", {
+        "head_id": alt_head,
+        "eyebrow_id": alt_eyebrow,
+        "eyebrow_color": "#553322",
+        "eyelashes_id": alt_lash,
+        "eyelashes_color": "#221111",
+        "eye_left": {
+            "id": alt_eye,
+            "base_color": "#3377EE",
+            "sub_color": "#88CCFF",
+            "grad_blend": 0.6,
+            "grad_offset_y": 0.45,
+            "grad_scale": 0.55,
+        },
+        "eye_right": {
+            "id": alt_eye,
+            "base_color": "#EE4477",
+            "sub_color": "#FF99BB",
+        },
+        "hl_up_color": "#FFEEFF",
+        "cheek_id": alt_cheek,
+        "cheek_color": "#FF8899AA",
+        "eyeshadow_id": alt_shadow,
+        "eyeshadow_color": "#AA669988",
+        "lip_id": alt_lip,
+        "lip_color": "#DD5566CC",
+        "double_tooth": toggled_tooth,
+    })
+    assert face_set["ok"] and face_set["updatedCount"] >= 11
+    face_check = client.call_tool("get_face_parts")
+    assert face_check["head_id"] == alt_head
+    assert face_check["eyebrow_id"] == alt_eyebrow
+    assert face_check["eyelashes_id"] == alt_lash
+    assert face_check["eye_left"]["id"] == alt_eye and face_check["eye_left"]["base_color"]["hex"].startswith("#3377EE")
+    assert face_check["eye_right"]["base_color"]["hex"].startswith("#EE4477")
+    assert face_check["cheek_id"] == alt_cheek and face_check["eyeshadow_id"] == alt_shadow and face_check["lip_id"] == alt_lip
+    assert face_check["double_tooth"] is toggled_tooth
+
+    # Unified snapshot rollback must cleanly revert expression, hair_parts, and face_parts!
+    rst = client.call_tool("restore_snapshot", {"name": snap_name})
+    assert rst["ok"] and rst["restoredExpression"] is True and rst["restoredHairPartCount"] >= 1 and rst["restoredFaceParts"] is True
+
+    expr_after = client.call_tool("get_expression")
+    assert expr_after["eyebrow_ptn"] == expr_orig["eyebrow_ptn"]
+    assert expr_after["eyes_ptn"] == expr_orig["eyes_ptn"]
+    assert expr_after["eyes_blink"] == expr_orig["eyes_blink"]
+    assert abs(expr_after["eyes_open"] - expr_orig["eyes_open"]) < 1e-3
+    assert expr_after["mouth_ptn"] == expr_orig["mouth_ptn"]
+    assert abs(expr_after["mouth_open"] - expr_orig["mouth_open"]) < 1e-3
+    assert expr_after["look_eyes_ptn"] == expr_orig["look_eyes_ptn"]
+    assert expr_after["look_neck_ptn"] == expr_orig["look_neck_ptn"]
+
+    hair_after = client.call_tool("get_hair_parts")
+    assert hair_after["gloss_id"] == hair_orig["gloss_id"]
+    assert hair_after["front"]["id"] == hair_orig["front"]["id"]
+    assert hair_after["front"]["base_color"]["hex"] == hair_orig["front"]["base_color"]["hex"]
+    assert abs(hair_after["front"]["length"] - hair_orig["front"]["length"]) < 1e-3
+
+    face_after = client.call_tool("get_face_parts")
+    assert face_after["head_id"] == face_orig["head_id"]
+    assert face_after["eyebrow_id"] == face_orig["eyebrow_id"]
+    assert face_after["eyelashes_id"] == face_orig["eyelashes_id"]
+    assert face_after["eye_left"]["id"] == face_orig["eye_left"]["id"]
+    assert face_after["eye_left"]["base_color"]["hex"] == face_orig["eye_left"]["base_color"]["hex"]
+    assert face_after["eye_right"]["base_color"]["hex"] == face_orig["eye_right"]["base_color"]["hex"]
+    assert face_after["cheek_id"] == face_orig["cheek_id"]
+    assert face_after["eyeshadow_id"] == face_orig["eyeshadow_id"]
+    assert face_after["lip_id"] == face_orig["lip_id"]
+    assert face_after["double_tooth"] == face_orig["double_tooth"]
+    print(f"  PASS (hair front->{alt_front}, heterochromia+makeup+double_tooth={toggled_tooth}, full v3 snapshot rollback verified)")
+
     # Clean up baseline snapshot
     client.call_tool("delete_snapshot", {"name": snap_name})
 
-    print("[15/16] Testing hot-reload policy (POST /admin/reload & reload_core guard)...")
+    print("[18/19] Testing hot-reload policy (POST /admin/reload & reload_core guard)...")
     before_gen = client.call_tool("ping")["coreLoadCount"]
     if expect_hot_reload:
         code, reload_resp = client.http_json("POST", "/admin/reload")
@@ -499,7 +697,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
             assert rc_res.get("isError") is True, "reload_core bypassed EnableHotReload=false guard!"
             print("  PASS (default production guard: /admin/reload -> 403 & reload_core -> isError=True)")
 
-    print("[16/16] Testing security guards (Origin/Host/404 JSON/PathGuard), errors, & 6x concurrency...")
+    print("[19/19] Testing security guards (Origin/Host/404 JSON/PathGuard), errors, & 6x concurrency...")
     parsed_base = urllib.parse.urlparse(base_url)
     host_addr = parsed_base.hostname or "127.0.0.1"
     host_port = parsed_base.port or 8765
@@ -575,7 +773,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         assert all(ex.map(worker, range(6)))
     print("  PASS (Origin/Host 403, 404 valid JSON, PathGuard traversal block, 405, -32700, -32602, & 6x concurrency)")
 
-    print("\nALL 16 v1+v2 E2E SMOKE TEST SUITES PASSED!")
+    print("\nALL 19 v1+v2 E2E SMOKE TEST SUITES PASSED!")
 
 
 if __name__ == "__main__":

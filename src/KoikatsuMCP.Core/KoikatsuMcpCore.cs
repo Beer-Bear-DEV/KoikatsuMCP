@@ -21,6 +21,9 @@ namespace KoikatsuMCP.Core
         private AccessoryService _accessoryService;
         private AbmxService _abmxService;
         private MeshDeltaService _meshDeltaService;
+        private ExpressionService _expressionService;
+        private PartCatalogService _partCatalogService;
+        private HairFacePartService _hairFacePartService;
         private SnapshotService _snapshotService;
         private MaterialEditorService _materialService;
         private CameraCaptureService _cameraService;
@@ -39,7 +42,12 @@ namespace KoikatsuMCP.Core
             _accessoryService = new AccessoryService(_context);
             _abmxService = new AbmxService(_context);
             _meshDeltaService = new MeshDeltaService(_host, _context);
-            _snapshotService = new SnapshotService(_host, _context, _shapeService, _abmxService, _accessoryService, _meshDeltaService);
+            _expressionService = new ExpressionService(_context);
+            _partCatalogService = new PartCatalogService(_context);
+            _hairFacePartService = new HairFacePartService(_context);
+            _snapshotService = new SnapshotService(
+                _host, _context, _shapeService, _abmxService, _accessoryService,
+                _meshDeltaService, _expressionService, _hairFacePartService);
             _materialService = new MaterialEditorService(_host, _context);
             _cameraService = new CameraCaptureService(_host, _context, _coroutines);
             _customPreviewService = new CustomPreviewService(_host, _context);
@@ -47,9 +55,11 @@ namespace KoikatsuMCP.Core
 
             string instructions =
                 "KoikatsuMCP v2 controls Koikatsu (Unity 5.6.2f1 / BepInEx 5) CharaMaker live over Streamable HTTP (/mcp). " +
-                "Supports face/body sliders, snapshots (with ABMX/accessories/mesh deltas), KK_MaterialEditor, " +
-                "bone-anchored turnaround capture, accessory & HairAccessoryCustomizer control, KKABMX bone modifiers, " +
-                "real-time face/body vertex delta sculpting with neck-seam protection, live Blender custom mesh preview, and .zipmod packaging.";
+                "Supports face/body sliders, facial expression & gaze control, installed part catalog lookup, " +
+                "hair/face parts & makeup control, unified snapshots (with expression/hair/face parts/ABMX/accessories/mesh deltas), " +
+                "KK_MaterialEditor, bone-anchored turnaround capture, accessory & HairAccessoryCustomizer control, " +
+                "KKABMX bone modifiers, real-time face/body vertex delta sculpting with neck-seam protection, " +
+                "live Blender custom mesh preview, and .zipmod packaging.";
 
             _mcp = new McpProtocolHandler(_host, CoreVersionConst, instructions);
             RegisterAllTools();
@@ -101,8 +111,20 @@ namespace KoikatsuMCP.Core
 
         private McpHttpResponse HandleHealthGet()
         {
-            Dictionary<string, object> payload = _host.InvokeOnMainThread(() => BuildStatusPayload(), 10000);
-            return McpHttpResponse.Json(200, MiniJson.Serialize(payload));
+            try
+            {
+                Dictionary<string, object> payload = _host.InvokeOnMainThread(() => BuildStatusPayload(), 2500);
+                return McpHttpResponse.Json(200, MiniJson.Serialize(payload));
+            }
+            catch (TimeoutException)
+            {
+                return McpHttpResponse.Json(503, MiniJson.Serialize(new Dictionary<string, object>
+                {
+                    { "ok", false },
+                    { "initializing", true },
+                    { "error", "Unity main thread busy during startup or scene load." }
+                }), "Service Unavailable");
+            }
         }
 
         private Dictionary<string, object> BuildStatusPayload()
@@ -322,7 +344,7 @@ namespace KoikatsuMCP.Core
             _mcp.Register(new ToolDefinition
             {
                 Name = "save_snapshot",
-                Description = "Saves face & body shape parameters, ABMX bone modifiers, accessory state, and active mesh vertex deltas to memory & JSON for full rollback.",
+                Description = "Saves face & body shape parameters, expression state, hair/face parts & makeup, ABMX bone modifiers, accessory state, and active mesh vertex deltas to memory & JSON for full rollback.",
                 InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
                 {
                     { "name", SchemaBuilder.Prop("string", "Snapshot name (auto-generated timestamp if omitted)") },
@@ -343,7 +365,7 @@ namespace KoikatsuMCP.Core
             _mcp.Register(new ToolDefinition
             {
                 Name = "restore_snapshot",
-                Description = "Restores face/body sliders, ABMX modifiers, accessories, and active mesh vertex deltas from a named snapshot.",
+                Description = "Restores face/body sliders, expression state, hair/face parts, ABMX modifiers, accessories, and active mesh vertex deltas from a named snapshot.",
                 InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
                 {
                     { "name", SchemaBuilder.Prop("string", "Snapshot name to restore") },
@@ -351,7 +373,10 @@ namespace KoikatsuMCP.Core
                     { "restoreBody", SchemaBuilder.Prop("boolean", "Restore body sliders (default true)") },
                     { "restoreAbmx", SchemaBuilder.Prop("boolean", "Restore ABMX bone modifiers (default true)") },
                     { "restoreAccessories", SchemaBuilder.Prop("boolean", "Restore changed accessory slots (default true)") },
-                    { "restoreMeshDeltas", SchemaBuilder.Prop("boolean", "Restore active mesh vertex deltas (default true)") }
+                    { "restoreMeshDeltas", SchemaBuilder.Prop("boolean", "Restore active mesh vertex deltas (default true)") },
+                    { "restoreExpression", SchemaBuilder.Prop("boolean", "Restore facial expression & gaze state (default true)") },
+                    { "restoreHairParts", SchemaBuilder.Prop("boolean", "Restore hair part IDs, colors, length, and gloss (default true)") },
+                    { "restoreFaceParts", SchemaBuilder.Prop("boolean", "Restore non-slider face parts and makeup (default true)") }
                 }, "name"),
                 Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _snapshotService.RestoreSnapshot(
                     JsonArgs.GetString(args, "name", null),
@@ -359,7 +384,10 @@ namespace KoikatsuMCP.Core
                     JsonArgs.GetBool(args, "restoreBody", true),
                     JsonArgs.GetBool(args, "restoreAbmx", true),
                     JsonArgs.GetBool(args, "restoreAccessories", true),
-                    JsonArgs.GetBool(args, "restoreMeshDeltas", true)), 15000))
+                    JsonArgs.GetBool(args, "restoreMeshDeltas", true),
+                    JsonArgs.GetBool(args, "restoreExpression", JsonArgs.GetBool(args, "restore_expression", true)),
+                    JsonArgs.GetBool(args, "restoreHairParts", JsonArgs.GetBool(args, "restore_hair_parts", true)),
+                    JsonArgs.GetBool(args, "restoreFaceParts", JsonArgs.GetBool(args, "restore_face_parts", true))), 20000))
             });
 
             _mcp.Register(new ToolDefinition
@@ -941,6 +969,127 @@ namespace KoikatsuMCP.Core
                 }, "part_type", "part_id", "display_name", "mesh_fbx_or_json", "manifest_guid", "output_zipmod_path"),
                 // Runs Python builder on HTTP background thread so Unity main thread never blocks
                 Handler = args => ToolResult.Json(_zipmodService.BuildZipmod(args))
+            });
+
+            // =====================================================================
+            // v2 Module 6: Facial Expression, Gaze, Part Catalog & Hair/Face Parts
+            // =====================================================================
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "get_expression",
+                Description = "Gets current facial expression & gaze state (eyebrow_ptn, eyes_ptn, eyes_open, eyes_blink, mouth_ptn, mouth_open, mouth_fixed, look_eyes_ptn, look_neck_ptn) along with valid 0..max pattern ranges.",
+                InputSchema = SchemaBuilder.Object(null),
+                Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _expressionService.GetExpression(), 15000))
+            });
+
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "set_expression",
+                Description = "Partially updates facial expression & gaze (eyebrow_ptn, eyes_ptn, eyes_open, eyes_blink, mouth_ptn, mouth_open, mouth_fixed, look_eyes_ptn, look_neck_ptn), safely clamping out-of-range values and syncing CharaMaker CvsDrawCtrl UI.",
+                InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
+                {
+                    { "eyebrow_ptn", SchemaBuilder.Prop("integer", "Eyebrow expression pattern index (0..eyebrow_max_ptn)") },
+                    { "eyes_ptn", SchemaBuilder.Prop("integer", "Eye expression pattern index (0..eyes_max_ptn)") },
+                    { "eyes_open", SchemaBuilder.Prop("number", "Eye openness (0.0 closed to 1.0 fully open; e.g. 0.55 for half-lidded)") },
+                    { "eyes_blink", SchemaBuilder.Prop("boolean", "Enable/disable automatic blinking (set false during captures to prevent closed-eye frames)") },
+                    { "mouth_ptn", SchemaBuilder.Prop("integer", "Mouth expression pattern index (0..mouth_max_ptn)") },
+                    { "mouth_open", SchemaBuilder.Prop("number", "Mouth openness (0.0 closed to 1.0 fully open; automatically fixes mouth open rate)") },
+                    { "mouth_fixed", SchemaBuilder.Prop("boolean", "Optional lock flag for mouth open rate (defaults to true when mouth_open is set)") },
+                    { "look_eyes_ptn", SchemaBuilder.Prop("integer", "Eye gaze pattern (0=no_look, 1=target/camera, 2=away, 3=forward, 4=control)") },
+                    { "look_neck_ptn", SchemaBuilder.Prop("integer", "Neck gaze pattern (0=animation, 1=target/camera, 2=away, 3=forward, 4=fix, 5=control)") }
+                }),
+                Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _expressionService.SetExpression(args), 15000))
+            });
+
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "list_part_catalog",
+                Description = "Searches and paginates installed vanilla and Sideloader mod parts via ChaListControl.GetCategoryInfo, returning {id, name, manifest, is_mod} plus total_count.",
+                InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
+                {
+                    { "category", SchemaBuilder.Prop("string", "Category alias: hair_back, hair_front, hair_side, hair_ext, hair_gloss, head, eyebrow, eyelashes, eyelashes_down, eye, eye_grad, eye_hl_up, eye_hl_down, eye_white, cheek, eyeshadow, lip, lipline (or any ChaListDefine.CategoryNo name)") },
+                    { "search", SchemaBuilder.Prop("string", "Optional case-insensitive substring filter on part name, ID, or mod manifest") },
+                    { "offset", SchemaBuilder.Prop("integer", "Pagination start offset (default 0)") },
+                    { "limit", SchemaBuilder.Prop("integer", "Maximum items to return (default 50, max 200)") }
+                }, "category"),
+                Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _partCatalogService.ListPartCatalog(
+                    JsonArgs.GetString(args, "category", null),
+                    JsonArgs.GetString(args, "search", string.Empty),
+                    JsonArgs.GetInt(args, "offset", 0),
+                    JsonArgs.GetInt(args, "limit", 50)), 15000))
+            });
+
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "get_hair_parts",
+                Description = "Gets hair gloss_id and all 4 hair slots (back=0, front=1, side=2, ext=3): id, name, base_color, start_color, end_color, outline_color, acs_color[], length, and no_shake.",
+                InputSchema = SchemaBuilder.Object(null),
+                Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _hairFacePartService.GetHairParts(), 15000))
+            });
+
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "set_hair_parts",
+                Description = "Partially updates hair slots (back/front/side/ext or single slot) including id, base_color, start_color, end_color, outline_color, acs_color[], length, no_shake, and root gloss_id; reloads modified slots and syncs CharaMaker UI.",
+                InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
+                {
+                    { "back", SchemaBuilder.Prop("object", "Partial update for back hair (slot 0): {id, base_color, start_color, end_color, outline_color, acs_color, length, no_shake}") },
+                    { "front", SchemaBuilder.Prop("object", "Partial update for front hair (slot 1): {id, base_color, start_color, end_color, outline_color, acs_color, length, no_shake}") },
+                    { "side", SchemaBuilder.Prop("object", "Partial update for side hair (slot 2): {id, base_color, start_color, end_color, outline_color, acs_color, length, no_shake}") },
+                    { "ext", SchemaBuilder.Prop("object", "Partial update for extension/ahoge hair (slot 3): {id, base_color, start_color, end_color, outline_color, acs_color, length, no_shake}") },
+                    { "gloss_id", SchemaBuilder.Prop("integer", "Optional root hair gloss mask ID (category hair_gloss / mt_hairgloss)") },
+                    { "slot", SchemaBuilder.Prop("string", "Optional single-slot shorthand ('back'|'front'|'side'|'ext' or 0..3) paired with top-level slot fields") },
+                    { "id", SchemaBuilder.Prop("integer", "Single-slot shorthand hair part ID") },
+                    { "base_color", SchemaBuilder.Prop("string", "Single-slot shorthand base color (#RRGGBB)") },
+                    { "start_color", SchemaBuilder.Prop("string", "Single-slot shorthand top/root gradient color (#RRGGBB)") },
+                    { "end_color", SchemaBuilder.Prop("string", "Single-slot shorthand tip gradient color (#RRGGBB)") },
+                    { "outline_color", SchemaBuilder.Prop("string", "Single-slot shorthand outline color (#RRGGBB)") },
+                    { "acs_color", SchemaBuilder.Prop("array", "Single-slot shorthand hair accessory color array") },
+                    { "length", SchemaBuilder.Prop("number", "Single-slot shorthand hair length (0.0..1.0)") }
+                }),
+                Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _hairFacePartService.SetHairParts(args), 20000))
+            });
+
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "get_face_parts",
+                Description = "Gets non-slider face parts and makeup: head_id, eyebrow, eyelashes/eyelines, eye_left/eye_right (pupil id/colors/gradation), hl_up/hl_down, sclera/white, cheek, eyeshadow, lip, lipline, and double_tooth.",
+                InputSchema = SchemaBuilder.Object(null),
+                Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _hairFacePartService.GetFaceParts(), 15000))
+            });
+
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "set_face_parts",
+                Description = "Partially updates non-slider face parts & makeup (head_id, eyebrow_id/color, eyelashes_id/down_id/color, eye_left/eye_right/eye, hl_up/hl_down, cheek_id/color, eyeshadow_id/color, lip_id/color, lipline_id/color, double_tooth), refreshes rendering immediately, and syncs CharaMaker UI.",
+                InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
+                {
+                    { "head_id", SchemaBuilder.Prop("integer", "Head mesh ID (category head / bo_head)") },
+                    { "eyebrow_id", SchemaBuilder.Prop("integer", "Eyebrow texture ID (category eyebrow)") },
+                    { "eyebrow_color", SchemaBuilder.Prop("string", "Eyebrow color (#RRGGBB/#RRGGBBAA)") },
+                    { "eyelashes_id", SchemaBuilder.Prop("integer", "Upper eyelashes/eyeline ID (category eyelashes / mt_eyeline_up)") },
+                    { "eyelashes_down_id", SchemaBuilder.Prop("integer", "Lower eyelashes/eyeline ID (category eyelashes_down / mt_eyeline_down)") },
+                    { "eyelashes_color", SchemaBuilder.Prop("string", "Eyelashes/eyeline color (#RRGGBB/#RRGGBBAA)") },
+                    { "eye_left", SchemaBuilder.Prop("object", "Left pupil patch: {id, base_color, sub_color, grad_mask_id, grad_blend, grad_offset_y, grad_scale}") },
+                    { "eye_right", SchemaBuilder.Prop("object", "Right pupil patch: {id, base_color, sub_color, grad_mask_id, grad_blend, grad_offset_y, grad_scale}") },
+                    { "eye", SchemaBuilder.Prop("object", "Optional shorthand pupil patch applied to both eye_left and eye_right") },
+                    { "hl_up_id", SchemaBuilder.Prop("integer", "Upper eye highlight ID (category eye_hl_up)") },
+                    { "hl_up_color", SchemaBuilder.Prop("string", "Upper eye highlight color (#RRGGBB/#RRGGBBAA)") },
+                    { "hl_up_y", SchemaBuilder.Prop("number", "Upper eye highlight vertical position (0.0..1.0)") },
+                    { "hl_down_id", SchemaBuilder.Prop("integer", "Lower eye highlight ID (category eye_hl_down)") },
+                    { "hl_down_color", SchemaBuilder.Prop("string", "Lower eye highlight color (#RRGGBB/#RRGGBBAA)") },
+                    { "hl_down_y", SchemaBuilder.Prop("number", "Lower eye highlight vertical position (0.0..1.0)") },
+                    { "cheek_id", SchemaBuilder.Prop("integer", "Cheek/blush makeup ID (category cheek)") },
+                    { "cheek_color", SchemaBuilder.Prop("string", "Cheek/blush color (#RRGGBB/#RRGGBBAA)") },
+                    { "eyeshadow_id", SchemaBuilder.Prop("integer", "Eyeshadow ID (category eyeshadow)") },
+                    { "eyeshadow_color", SchemaBuilder.Prop("string", "Eyeshadow color (#RRGGBB/#RRGGBBAA)") },
+                    { "lip_id", SchemaBuilder.Prop("integer", "Lip makeup ID (category lip)") },
+                    { "lip_color", SchemaBuilder.Prop("string", "Lip color (#RRGGBB/#RRGGBBAA)") },
+                    { "lipline_id", SchemaBuilder.Prop("integer", "Lip line texture ID (category lipline)") },
+                    { "lipline_color", SchemaBuilder.Prop("string", "Lip line color (#RRGGBB/#RRGGBBAA)") },
+                    { "double_tooth", SchemaBuilder.Prop("boolean", "Enable/disable cute fang (doubleTooth)") }
+                }),
+                Handler = args => ToolResult.Json(_host.InvokeOnMainThread(() => _hairFacePartService.SetFaceParts(args), 20000))
             });
         }
     }
