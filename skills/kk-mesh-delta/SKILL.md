@@ -1,39 +1,54 @@
 ---
 name: kk-mesh-delta
-description: "KoikatsuMCP v2를 이용해 코이카츠 캐릭터의 얼굴(cf_O_face)과 바디(o_body_a) 메쉬를 블렌더로 스컬프팅하고, 토폴로지 검증 및 목 심(Neck Seam) 보호 상태로 실시간 버텍스 델타를 적용·저장·원복하는 워크플로우. 사용자가 슬라이더로 안 잡히는 턱선·광대·쇄골·바디 라인 버텍스 스컬프팅, 메쉬 델타 프리뷰 또는 프리셋 저장을 요청할 때 사용하세요."
+description: "Sculpt Koikatsu face (cf_O_face) and body (o_body_a) meshes in Blender and apply topology-validated, neck-seam-protected real-time vertex deltas, presets, and rollbacks via KoikatsuMCP. Use when refining jawline, cheeks, collarbone, or body contours beyond slider limits."
 ---
 # kk-mesh-delta
 
-슬라이더와 ABMX만으로 표현하기 어려운 얼굴(`cf_O_face`)과 바디(`o_body_a`)의 세밀한 곡선을 Blender 버텍스 델타로 스컬프팅하고, 게임 재시작 없이 안전하게 프리뷰·프리셋화합니다.
+Sculpt subtle face (`cf_O_face`) and body (`o_body_a`) contours beyond vanilla slider and ABMX limits using Blender vertex deltas, with live preview, topology validation, neck-seam locking, and reusable presets—without restarting Koikatsu.
 
 ## When to Use
 
-- 얼굴 턱선, 볼살, 눈매 주변 등 바닐라/ABMX 슬라이더 한계를 넘는 정밀 스컬프팅이 필요할 때
-- 쇄골, 어깨 라인, 허리·골반 곡선 등 바디 메쉬(`o_body_a`)의 세부 굴곡을 다듬을 때
-- 블렌더에서 만든 버텍스 델타를 실시간 프리뷰하거나 캐릭터별 프리셋으로 저장·재적용·원복할 때
+- Fine-sculpting jawline, cheek contours, or eye-area curves beyond vanilla/ABMX slider ranges
+- Refining collarbone, shoulder, waist, or hip silhouettes on the body mesh (`o_body_a`)
+- Previewing, saving, reloading, or resetting per-character vertex delta presets in real time
+
+## Step 0: Auto-Launch Game & Enter CharaMaker (If Server Is Unreachable)
+
+1. Check connectivity via `GET http://127.0.0.1:8765/health` (or the configured `[Server] Port` in `BepInEx/config/com.koikatsu.mcp.cfg`) or call `ping`.
+2. If the server does not respond:
+   - Check `"$env:KOIKATSU_DIR\Koikatu.exe"`. If `KOIKATSU_DIR` is unset or `Koikatu.exe` is missing, ask the user once for their Koikatsu installation directory.
+   - Launch Koikatsu directly in windowed mode (bypassing `InitSetting.exe`; **do not minimize the game window**, as Unity rendering and screenshot capture require an active non-minimized window):
+     ```powershell
+     Start-Process "<KoikatsuDir>\Koikatu.exe" -WorkingDirectory "<KoikatsuDir>" -ArgumentList "-screen-fullscreen 0 -screen-width 1280 -screen-height 720"
+     ```
+   - Poll `http://127.0.0.1:8765/health` (or configured port) every **3 seconds** for up to **60 seconds** until `"ok": true`.
+3. Call `get_status`. If `insideAndLoaded` is `false` (not yet inside CharaMaker), call `enter_maker` (`sex="female"` or the user's requested sex) and wait until `get_status` reports `insideAndLoaded: true` and `hasActiveCharacter: true`. If `enter_maker` fails immediately after the splash screen, wait **3 seconds** and retry **once**.
 
 ## Steps
 
-1. **사전 스냅샷 저장**: `save_snapshot`을 먼저 호출해 원본 캐릭터 상태를 백업합니다.
+1. **Save a Pre-Edit Snapshot**: Call `save_snapshot` first to back up the baseline character state.
 
-2. **대상 메쉬 및 버텍스 수 확인**: `list_character_meshes`를 호출해 실제 활성 `SkinnedMeshRenderer` 이름(`cf_O_face`, `o_body_a` 등)과 `vertexCount`, BlendShape 구성을 확인합니다.
+2. **Inspect Target Meshes & Topology**: Call `list_character_meshes` to confirm exact `SkinnedMeshRenderer` names (`cf_O_face`, `o_body_a`, etc.), `vertexCount`, and BlendShape counts.
 
-3. **바디 검수 시 의상 가림 해제**: `o_body_a` 등 체형 메쉬를 다룰 때는 `set_body_preview_mode`로 의상 표시 상태를 전환(`underwear` 또는 `nude`)해 가려진 굴곡과 경계를 정확히 확인합니다.
+3. **Unobstructed Body Preview Mode**: When sculpting `o_body_a`, call `set_body_preview_mode` with `clothes_state="underwear"` or `"nude"` so clothing does not obscure body contours.
 
-4. **토폴로지 기준 메쉬 덤프**: `export_mesh_base`를 `include_seam_mask=true` 옵션으로 실행합니다. `UserData/mcp/mesh_deltas/` 아래에 기준 JSON(`<mesh>_base.json`, `vertices`·`neckSeamVertices` 포함)과 Blender 스컬프팅용 동반 `.obj` 파일이 함께 생성됩니다.
+4. **Export Base Mesh & Neck-Seam Mask**: Call `export_mesh_base` with `include_seam_mask=true`. This writes both `<mesh>_base.json` (containing original `vertices` and `neckSeamVertices`) and a companion `.obj` under `<userDataMcpDir>/mesh_deltas/` (`UserData/mcp/mesh_deltas/`).
 
-5. **토폴로지 보존 스컬프팅 및 델타 JSON 작성**: Blender에서 내보낸 `.obj`의 버텍스 순서를 유지한 채 위치만 이동해 스컬프팅합니다. 변형된 정점 좌표에서 기준 JSON의 원본 `vertices`를 뺀 차분(`sculpted - base`, Unity 로컬 좌표계)을 희소 맵(`{"<index>": [dx, dy, dz]}`) 또는 밀집 배열(`[[dx, dy, dz], ...]`) JSON으로 `UserData/mcp/mesh_deltas/` 아래에 저장하거나 `deltas` 인자로 직접 전달합니다. (버텍스 수나 인덱스 순서가 바뀌면 적용 단계에서 안전하게 거부됩니다.)
+5. **Topology-Preserving Sculpt & Delta JSON**:
+   - Sculpt the exported `.obj` in Blender by moving vertex positions only, preserving exact vertex count and vertex index order.
+   - Compute per-vertex deltas (`sculpted_vertex - base_vertex` in Unity local space) and write them as either a sparse map (`{"<index>": [dx, dy, dz]}`) or dense array (`[[dx, dy, dz], ...]`) JSON file inside `UserData/mcp/mesh_deltas/` (or pass them inline via `deltas`).
 
-6. **목 심 보호 상태로 실시간 적용**: `apply_mesh_vertex_deltas`를 `lock_seam_vertices=true`로 호출해 게임 재시작 없이 결과를 반영합니다. 목 경계 버텍스 델타를 0으로 고정해 머리와 몸 사이가 갈라지는 현상을 예방합니다.
+6. **Apply Deltas Live with Neck-Seam Protection**: Call `apply_mesh_vertex_deltas` with `lock_seam_vertices=true` (and optional `expectedVertexCount`) to apply deformations in real time without restarting. Neck-seam boundary deltas are automatically zeroed to prevent a head-to-body gap.
 
-7. **다각도 검수 및 프리셋 확정**: `capture_turnaround`로 얼굴 또는 상반신/전신 4면을 확인합니다.
-   - 음영 깨짐이나 원치 않는 변형이 보이면 `reset_mesh_vertex_deltas`로 즉시 원본 복구 후 델타 강도를 조절합니다.
-   - 결과가 만족스러우면 `save_mesh_delta_preset`으로 저장해 추후 `load_mesh_delta_preset`으로 재사용할 수 있게 합니다.
+7. **Multi-Angle Review & Preset Persistence**: Call `capture_turnaround` to inspect face, bust, or full-body views from four angles.
+   - If shading artifacts or unwanted distortion appear, immediately restore the clean mesh with `reset_mesh_vertex_deltas` and reduce delta magnitude.
+   - Once approved, save the result with `save_mesh_delta_preset` for reuse via `load_mesh_delta_preset`.
 
-8. **의상 상태 원복**: 바디 작업을 위해 `set_body_preview_mode`를 변경했다면 작업 종료 시 원래 의상 상태로 되돌립니다.
+8. **Restore Clothing State**: If you changed `set_body_preview_mode`, call `set_body_preview_mode(clothes_state="keep")` when finished.
 
 ## Gotchas
 
-- **토폴로지 변형 금지**: Blender에서 Remesh, Subdivision 적용, Decimate, 버텍스 추가·삭제·병합을 수행하면 `vertexCount`와 인덱스가 달라져 메쉬 폭발 방지를 위해 적용이 거부됩니다.
-- **목 심 갈라짐 주의**: `cf_O_face`나 `o_body_a` 수정 시 `lock_seam_vertices=true`를 유지하세요. 끄면 머리와 목 연결부에 눈에 띄는 틈이 생깁니다.
-- **BlendShape 간섭 점검**: 얼굴 메쉬에 과도한 델타를 넣으면 표정 BlendShape 동작 시 눈꺼풀이나 입술이 관통할 수 있으므로 미세 폭으로 단계적 적용하세요.
+- **Never Alter Topology**: Remesh, Subdivision apply, Decimate, or adding/deleting/merging vertices changes `vertexCount` and vertex order; `apply_mesh_vertex_deltas` will reject mismatched meshes to prevent mesh explosion.
+- **Keep Neck-Seam Locking Enabled**: Always keep `lock_seam_vertices=true` for `cf_O_face` and `o_body_a`; disabling it creates visible gaps at the head-neck boundary.
+- **PathGuard Sandbox**: All exported base meshes, delta JSON files, and presets must reside inside `<userDataMcpDir>/mesh_deltas/` (or `[Security] AdditionalAllowedRoots` for read-only `deltas_path`).
+- **BlendShape Interference**: Excessive face deltas can cause eyelid or lip clipping during facial expressions. Apply subtle deltas in small stages.

@@ -1,36 +1,48 @@
 ---
 name: kk-sculpt-loop
-description: "KoikatsuMCP v2 캐릭터의 얼굴(52)·체형(44) 슬라이더와 KKABMX 확장 본 비율을 안전하게 반복 조형하고 2x2 턴어라운드 캡처로 검수하는 워크플로우. 사용자가 코이카츠 캐릭터 얼굴/몸매 성형, 체형 비율 보정, KKABMX 본 스케일 수정, 레퍼런스 이미지 기반 닮은꼴 조정, 다각도 턴어라운드 비교를 요청할 때 사용하세요."
+description: "Iteratively sculpt Koikatsu character face (52) and body (44) sliders plus KKABMX bone modifiers using KoikatsuMCP, verifying every adjustment with bone-anchored 2x2 turnaround captures and snapshot rollbacks. Use when adjusting facial features, body proportions, KKABMX bone scales, reference-based likeness tuning, or multi-angle turnaround comparisons."
 ---
 # kk-sculpt-loop
 
-KoikatsuMCP v2의 얼굴·체형 슬라이더, KKABMX 본 모디파이어, 스냅샷, 고정 각도 턴어라운드 캡처를 결합해 캐릭터 비율과 인상을 안전하게 반복 조형합니다.
+Iteratively refine Koikatsu character proportions and likeness by combining face/body sliders, `KKABMX` bone modifiers, unified snapshots, and fixed-angle 4-view turnaround captures.
 
 ## When to Use
 
-- 사용자가 코이카츠 캐릭터의 얼굴 인상, 이목구비, 체형, 신체 비율 수정을 요청할 때
-- 레퍼런스 이미지나 컨셉에 맞춰 여러 턴에 걸쳐 닮은꼴을 다듬을 때
-- `KKABMX` 본 스케일/위치/길이 슬라이더로 머리 크기, 어깨 폭, 허리, 다리 비율 등을 보정할 때
-- 수정 전후를 고정 구도 4면 턴어라운드로 비교하며 점진적으로 리파인할 때
+- Adjusting facial impressions, features, or body proportions on a Koikatsu character
+- Refining likeness over multiple turns against a reference image or concept
+- Tuning head, shoulder, waist, torso, or limb ratios with `KKABMX` bone scale/position/rotation/length modifiers
+- Comparing before-and-after edits with fixed-framing 2x2 turnaround contact sheets
+
+## Step 0: Auto-Launch Game & Enter CharaMaker (If Server Is Unreachable)
+
+1. Check connectivity via `GET http://127.0.0.1:8765/health` (or the configured `[Server] Port` in `BepInEx/config/com.koikatsu.mcp.cfg`) or call `ping`.
+2. If the server does not respond:
+   - Check `"$env:KOIKATSU_DIR\Koikatu.exe"`. If `KOIKATSU_DIR` is unset or `Koikatu.exe` is missing, ask the user once for their Koikatsu installation directory.
+   - Launch Koikatsu directly in windowed mode (bypassing `InitSetting.exe`; **do not minimize the game window**, as Unity rendering and screenshot capture require an active non-minimized window):
+     ```powershell
+     Start-Process "<KoikatsuDir>\Koikatu.exe" -WorkingDirectory "<KoikatsuDir>" -ArgumentList "-screen-fullscreen 0 -screen-width 1280 -screen-height 720"
+     ```
+   - Poll `http://127.0.0.1:8765/health` (or configured port) every **3 seconds** for up to **60 seconds** until `"ok": true`.
+3. Call `get_status`. If `insideAndLoaded` is `false` (not yet inside CharaMaker), call `enter_maker` (`sex="female"` or the user's requested sex) and wait until `get_status` reports `insideAndLoaded: true` and `hasActiveCharacter: true`. If `enter_maker` fails immediately after the splash screen, wait **3 seconds** and retry **once**.
 
 ## Steps
 
-1. **연결 및 CharaMaker 상태 확인**: `get_status`를 호출해 MCP 서버(기본 `http://127.0.0.1:8765/mcp`, 포트는 `BepInEx/config/com.koikatsu.mcp.cfg`에서 변경 가능)와 캐릭터 로드 상태를 확인합니다. CharaMaker 화면이 아니라면 `enter_maker`로 진입합니다.
+1. **Verify Connection & CharaMaker State**: Run Step 0 if needed, then confirm via `get_status` that the MCP server (default `http://127.0.0.1:8765/mcp`, configurable in `BepInEx/config/com.koikatsu.mcp.cfg`) and an active CharaMaker character are loaded.
 
-2. **기준 스냅샷 생성**: 파라미터를 하나라도 수정하기 전에 `save_snapshot`으로 초기 백업을 저장합니다. 통합 스냅샷은 얼굴·체형 파라미터, ABMX 본, 악세서리, 메쉬 델타를 함께 보관하므로 과조형 시 안전하게 원복할 수 있습니다.
+2. **Create a Baseline Snapshot**: Before modifying any parameter, call `save_snapshot` to back up the initial state. Unified snapshots store face/body sliders, `KKABMX` bone modifiers, accessories, and active mesh deltas for safe rollback.
 
-3. **기준 턴어라운드 촬영**: 수정 대상에 맞춰 `capture_turnaround`를 `mode="face"`, `mode="bust"`, 또는 `mode="full"`과 `make_grid=true`로 실행해 기준 2x2 시트를 확보합니다. 본(`cf_j_head`, `cf_j_spine03`, `cf_j_hips`) 기준 고정 카메라를 유지해야 전후 변화가 정확히 비교됩니다.
+3. **Capture Baseline Turnaround**: Call `capture_turnaround` with `mode="face"`, `mode="bust"`, or `mode="full"` and `make_grid=true` to establish a 2x2 visual baseline. Bone-anchored presets (`cf_j_head`, `cf_j_spine03`, `cf_j_hips`) keep camera framing identical across iterations.
 
-4. **현재 값 선조회**: `get_face_params`, `get_body_params`, `list_abmx_bones`, `get_abmx`로 현재 수치를 먼저 읽습니다. 기존 값을 모른 채 덮어쓰면 의도치 않은 부위가 틀어집니다.
+4. **Read Current Values First**: Call `get_face_params`, `get_body_params`, `list_abmx_bones`, and `get_abmx` to inspect existing values before making edits so you do not overwrite unrelated proportions.
 
-5. **소폭 증분 수정 적용**: 한 번에 극단적인 수치를 넣지 말고 `set_face_params`, `set_body_params`, `set_abmx`로 작은 폭의 변경을 적용합니다. 큰 비율(두상·어깨·허리·골반)을 먼저 잡고 세부 이목구비를 다듬으면 전체 균형이 무너지지 않습니다.
+5. **Apply Small Incremental Edits**: Use `set_face_params`, `set_body_params`, and `set_abmx` in modest increments rather than extreme jumps. Establish primary proportions (head size, shoulders, waist, hips, limbs) before fine-tuning facial details.
 
-6. **다각도 재검수 및 분기**: 다시 `capture_turnaround`를 실행해 정면·3/4·측면·후면을 함께 확인합니다.
-   - 개선되었으면 다음 미세 조정 단계로 진행하고, 중요 분기점마다 `save_snapshot`으로 마일스톤을 남깁니다.
-   - 비율이 어색하거나 클리핑이 심해졌으면 즉시 `restore_snapshot`으로 직전 안정 상태로 되돌린 뒤 변경 폭을 줄여 재시도합니다.
+6. **Multi-Angle Review & Branching**: Re-run `capture_turnaround` to inspect front, 3/4, side, and back views together.
+   - If the edit improved the silhouette, save milestone snapshots with `save_snapshot` and continue refining.
+   - If proportions break or clipping appears, immediately roll back with `restore_snapshot` and retry with smaller deltas.
 
 ## Gotchas
 
-- **정면 편향 금지**: 정면에서만 예뻐 보이도록 눈·코·턱을 당기면 측면과 3/4 각도에서 얼굴이 납작해지거나 돌출됩니다. 반드시 턴어라운드 4면을 함께 검수하세요.
-- **KKABMX 소프트 의존성**: 대상 환경에 `KKABMX`가 미설치되어 있거나 비활성 응답이 오면 크래시로 중단하지 말고 바닐라 얼굴/체형 파라미터만으로 작업을 이어가세요.
-- **단일 부위 집중**: 한 턴에 얼굴과 전신 본을 동시에 대폭 바꾸면 어느 값이 부작용을 만들었는지 추적하기 어렵습니다. 영역별로 턴을 나눠 검증하세요.
+- **Avoid Front-View Bias**: Pushing eyes, nose, or jaw solely for the front view often flattens or exaggerates the profile. Always verify all four turnaround angles.
+- **KKABMX Soft Dependency**: `KKABMX` is optional. If `get_status` reports `abmxAvailable: false` (or ABMX tools report unavailable), do not abort—continue using vanilla face/body sliders.
+- **Isolate One Region per Turn**: Changing major face and full-body bone proportions in a single step makes side effects hard to trace. Iterate region by region.
