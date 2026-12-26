@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>KoikatsuMCP.Core</AssemblyName>
+    <RootNamespace>KoikatsuMCP.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KoikatsuMCP.Contracts\KoikatsuMCP.Contracts.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx">
+      <HintPath>$(BepInExCoreDir)\BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(KoikatsuManagedDir)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(KoikatsuManagedDir)\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(KoikatsuManagedDir)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>$(KoikatsuManagedDir)\Assembly-CSharp-firstpass.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Soft dependencies: runtime-guarded via isolated adapter classes so absence never crashes -->
+    <Reference Include="KKAPI">
+      <HintPath>$(BepInExPluginsDir)\KKAPI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="KK_MaterialEditor" Condition="Exists('$(BepInExPluginsDir)\KK_Plugins\KK_MaterialEditor.dll')">
+      <HintPath>$(BepInExPluginsDir)\KK_Plugins\KK_MaterialEditor.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="KK_MaterialEditor" Condition="!Exists('$(BepInExPluginsDir)\KK_Plugins\KK_MaterialEditor.dll')">
+      <HintPath>$(BepInExPluginsDir)\KK_MaterialEditor.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="KKABMX">
+      <HintPath>$(BepInExPluginsDir)\KKABMX.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="KK_HairAccessoryCustomizer" Condition="Exists('$(BepInExPluginsDir)\KK_Plugins\KK_HairAccessoryCustomizer.dll')">
+      <HintPath>$(BepInExPluginsDir)\KK_Plugins\KK_HairAccessoryCustomizer.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="KK_HairAccessoryCustomizer" Condition="!Exists('$(BepInExPluginsDir)\KK_Plugins\KK_HairAccessoryCustomizer.dll')">
+      <HintPath>$(BepInExPluginsDir)\KK_HairAccessoryCustomizer.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

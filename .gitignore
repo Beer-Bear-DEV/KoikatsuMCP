@@ -1,0 +1,30 @@
+# .NET build artifacts
+bin/
+obj/
+*.pdb
+*.user
+*.suo
+.vs/
+.idea/
+
+# Local developer build override
+Directory.Build.props.user
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Release & packaging outputs
+dist/
+release/
+*.zip
+*.zipmod
+
+# Logs & OS noise
+*.log
+_legacy_backup/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Copy this file to Directory.Build.props.user (gitignored) and set your Koikatsu install directory -->
+    <KoikatsuDir Condition="'$(KoikatsuDir)' == ''">REPLACE_WITH_YOUR_KOIKATSU_DIR</KoikatsuDir>
+  </PropertyGroup>
+</Project>

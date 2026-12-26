@@ -1,0 +1,58 @@
+<Project>
+  <!-- Optional local override (gitignored): copy Directory.Build.props.user.example -> Directory.Build.props.user -->
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.props.user"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.props.user')" />
+
+  <PropertyGroup>
+    <!-- Koikatsu installation paths (configure via Directory.Build.props.user, KOIKATSU_DIR env var, or -p:KoikatsuDir=...) -->
+    <KoikatsuDir Condition="'$(KoikatsuDir)' == '' and '$(KOIKATSU_DIR)' != ''">$(KOIKATSU_DIR)</KoikatsuDir>
+    <KoikatsuManagedDir>$(KoikatsuDir)\Koikatu_Data\Managed</KoikatsuManagedDir>
+    <BepInExCoreDir>$(KoikatsuDir)\BepInEx\core</BepInExCoreDir>
+    <BepInExPluginsDir>$(KoikatsuDir)\BepInEx\plugins</BepInExPluginsDir>
+    <BepInExScriptsDir>$(KoikatsuDir)\BepInEx\scripts</BepInExScriptsDir>
+
+    <!-- Strict Unity 5.6.2f1 (Mono / .NET 3.5) compatibility -->
+    <TargetFramework>net35</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Deterministic>true</Deterministic>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoStdLib>true</NoStdLib>
+    <NoConfig>true</NoConfig>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <AddAdditionalExplicitAssemblyReferences>false</AddAdditionalExplicitAssemblyReferences>
+    <FrameworkPathOverride>$(KoikatsuManagedDir)</FrameworkPathOverride>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+    <Company>KoikatsuMCP</Company>
+    <Product>KoikatsuMCP</Product>
+  </PropertyGroup>
+
+  <Target Name="ValidateKoikatsuDir" BeforeTargets="BeforeBuild;ResolveAssemblyReferences">
+    <Error Condition="'$(KoikatsuDir)' == '' or !Exists('$(KoikatsuManagedDir)\Assembly-CSharp.dll')"
+           Text="KoikatsuDir is not configured or invalid ('$(KoikatsuDir)'). Copy Directory.Build.props.user.example to Directory.Build.props.user and set &lt;KoikatsuDir&gt;, set the KOIKATSU_DIR environment variable, or pass -p:KoikatsuDir=&quot;...&quot;." />
+  </Target>
+
+  <!-- Pure Koikatsu Unity 5.6.2f1 Mono (.NET 3.5) base framework references -->
+  <ItemGroup>
+    <Reference Include="mscorlib">
+      <HintPath>$(KoikatsuManagedDir)\mscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System">
+      <HintPath>$(KoikatsuManagedDir)\System.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Core">
+      <HintPath>$(KoikatsuManagedDir)\System.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

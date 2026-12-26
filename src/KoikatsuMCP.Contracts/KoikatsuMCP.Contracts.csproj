@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>KoikatsuMCP.Contracts</AssemblyName>
+    <RootNamespace>KoikatsuMCP.Contracts</RootNamespace>
+  </PropertyGroup>
+</Project>

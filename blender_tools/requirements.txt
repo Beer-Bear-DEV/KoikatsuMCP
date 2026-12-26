@@ -1,0 +1,5 @@
+# Required only for build_zipmod (blender_tools/zipmod_builder.py).
+# import_kk_reference.py and export_kk_part.py use Blender's built-in Python only.
+# Verified with UnityPy 1.25.4 and Pillow 13.0.0 on Python 3.12.
+UnityPy>=1.20.0,<2.0.0
+Pillow>=10.0.0,<14.0.0
