@@ -51,19 +51,22 @@ namespace KoikatsuMCP.Core.Services
             string importRef = Path.Combine(dir, "import_kk_reference.py");
             string exportPart = Path.Combine(dir, "export_kk_part.py");
             string zipmodBuilder = Path.Combine(dir, "zipmod_builder.py");
+            string headZipmodBuilder = Path.Combine(dir, "head_zipmod_builder.py");
             string reqTxt = Path.Combine(dir, "requirements.txt");
 
             bool exists = !string.IsNullOrEmpty(dir)
                           && Directory.Exists(dir)
                           && File.Exists(importRef)
                           && File.Exists(exportPart)
-                          && File.Exists(zipmodBuilder);
+                          && File.Exists(zipmodBuilder)
+                          && File.Exists(headZipmodBuilder);
 
             return new Dictionary<string, object>
             {
                 { "importReference", importRef },
                 { "exportPart", exportPart },
                 { "zipmodBuilder", zipmodBuilder },
+                { "headZipmodBuilder", headZipmodBuilder },
                 { "requirementsTxt", reqTxt },
                 { "exists", exists }
             };

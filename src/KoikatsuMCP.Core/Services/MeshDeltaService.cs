@@ -11,9 +11,49 @@ namespace KoikatsuMCP.Core.Services
 {
     public sealed class MeshDeltaService
     {
+        private sealed class MeshTarget
+        {
+            public Component Component;
+            public SkinnedMeshRenderer SkinnedRenderer;
+            public MeshFilter StaticFilter;
+            public Renderer RenderComponent;
+
+            public int InstanceId { get { return Component.GetInstanceID(); } }
+            public string Name { get { return Component.name; } }
+            public Transform Transform { get { return Component.transform; } }
+            public GameObject GameObject { get { return Component.gameObject; } }
+            public bool IsSkinned { get { return SkinnedRenderer != null; } }
+            public string RendererType { get { return IsSkinned ? "SkinnedMeshRenderer" : "MeshFilter"; } }
+
+            public Mesh SharedMesh
+            {
+                get { return IsSkinned ? SkinnedRenderer.sharedMesh : (StaticFilter != null ? StaticFilter.sharedMesh : null); }
+                set
+                {
+                    if (IsSkinned) SkinnedRenderer.sharedMesh = value;
+                    else if (StaticFilter != null) StaticFilter.sharedMesh = value;
+                }
+            }
+
+            public bool IsActiveAndEnabled
+            {
+                get
+                {
+                    if (Component == null || GameObject == null || !GameObject.activeInHierarchy) return false;
+                    if (RenderComponent != null) return RenderComponent.enabled;
+                    return true;
+                }
+            }
+
+            public Material[] SharedMaterials
+            {
+                get { return RenderComponent != null ? RenderComponent.sharedMaterials : null; }
+            }
+        }
+
         private sealed class MeshState
         {
-            public SkinnedMeshRenderer Renderer;
+            public MeshTarget Target;
             public string MeshName;
             public Mesh OriginalSharedMesh;
             public Mesh RuntimeCloneMesh;
@@ -22,12 +62,14 @@ namespace KoikatsuMCP.Core.Services
             public Vector3[] CurrentDeltas;
             public HashSet<int> BoundaryVertices;
             public HashSet<int> NeckSeamVertices;
+            public bool HasNeckSeam;
+            public bool IsHeadSubMesh;
         }
 
         private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
         private readonly IMcpHost _host;
         private readonly CharacterContext _context;
-        private readonly Dictionary<int, MeshState> _statesByRendererId = new Dictionary<int, MeshState>();
+        private readonly Dictionary<int, MeshState> _statesByTargetId = new Dictionary<int, MeshState>();
         private byte[] _savedClothesState;
 
         public MeshDeltaService(IMcpHost host, CharacterContext context)
@@ -46,20 +88,45 @@ namespace KoikatsuMCP.Core.Services
             }
         }
 
+        public static bool IsNeckSeamMesh(string meshName)
+        {
+            if (string.IsNullOrEmpty(meshName)) return false;
+            string lower = meshName.Trim().ToLowerInvariant();
+            if (lower == "cf_o_face" || lower == "o_body_a") return true;
+            if (lower.Contains("atari") || lower.Contains("hit")) return false;
+            if (lower.Contains("face") && !lower.Contains("paint")) return true;
+            if (lower.StartsWith("o_body_")) return true;
+            return false;
+        }
+
+        public static bool IsDescendantOf(Transform child, Transform ancestor)
+        {
+            if (child == null || ancestor == null) return false;
+            Transform cur = child;
+            while (cur != null)
+            {
+                if (cur == ancestor) return true;
+                cur = cur.parent;
+            }
+            return false;
+        }
+
         public Dictionary<string, object> ListCharacterMeshes(bool includeInactive)
         {
             ChaControl chaCtrl = _context.RequireActiveCharacter();
-            SkinnedMeshRenderer[] smrs = chaCtrl.GetComponentsInChildren<SkinnedMeshRenderer>(includeInactive);
-            var list = new List<object>();
+            List<MeshTarget> targets = CollectMeshTargets(chaCtrl, includeInactive);
+            Transform headRoot = chaCtrl.objHead != null ? chaCtrl.objHead.transform : null;
+            var list = new List<object>(targets.Count);
 
-            foreach (SkinnedMeshRenderer smr in smrs)
+            for (int t = 0; t < targets.Count; t++)
             {
-                if (smr == null || smr.sharedMesh == null) continue;
-                Mesh m = smr.sharedMesh;
+                MeshTarget target = targets[t];
+                Mesh m = target.SharedMesh;
+                if (m == null) continue;
                 Bounds b = m.bounds;
 
                 var mats = new List<object>();
-                Material[] sharedMats = smr.sharedMaterials;
+                Material[] sharedMats = target.SharedMaterials;
                 if (sharedMats != null)
                 {
                     for (int i = 0; i < sharedMats.Length; i++)
@@ -68,13 +135,19 @@ namespace KoikatsuMCP.Core.Services
                     }
                 }
 
-                bool hasDeltas = _statesByRendererId.ContainsKey(smr.GetInstanceID());
+                bool hasDeltas = _statesByTargetId.ContainsKey(target.InstanceId);
+                bool isHeadSub = IsDescendantOf(target.Transform, headRoot);
+                bool hasNeckSeam = IsNeckSeamMesh(target.Name);
+
                 list.Add(new Dictionary<string, object>
                 {
-                    { "name", smr.name },
+                    { "name", target.Name },
                     { "meshAssetName", m.name },
-                    { "path", GetRelativePath(chaCtrl.transform, smr.transform) },
-                    { "active", smr.gameObject.activeInHierarchy && smr.enabled },
+                    { "rendererType", target.RendererType },
+                    { "path", GetRelativePath(chaCtrl.transform, target.Transform) },
+                    { "active", target.IsActiveAndEnabled },
+                    { "isHeadSubMesh", isHeadSub },
+                    { "supportsNeckSeamLock", hasNeckSeam },
                     { "vertexCount", m.vertexCount },
                     { "subMeshCount", m.subMeshCount },
                     { "blendShapeCount", m.blendShapeCount },
@@ -100,13 +173,13 @@ namespace KoikatsuMCP.Core.Services
             bool includeSeamMask)
         {
             ChaControl chaCtrl = _context.RequireActiveCharacter();
-            SkinnedMeshRenderer smr = FindSkinnedMesh(chaCtrl, string.IsNullOrEmpty(meshName) ? "cf_O_face" : meshName);
+            MeshTarget target = FindMeshTarget(chaCtrl, string.IsNullOrEmpty(meshName) ? "cf_O_face" : meshName);
 
             // Always read clean base topology (never delta-modified vertices)
             MeshState existing;
-            Mesh baseMesh = _statesByRendererId.TryGetValue(smr.GetInstanceID(), out existing) && existing.OriginalSharedMesh != null
+            Mesh baseMesh = _statesByTargetId.TryGetValue(target.InstanceId, out existing) && existing.OriginalSharedMesh != null
                 ? existing.OriginalSharedMesh
-                : smr.sharedMesh;
+                : target.SharedMesh;
 
             Vector3[] verts = baseMesh.vertices;
             Vector3[] normals = baseMesh.normals;
@@ -115,7 +188,7 @@ namespace KoikatsuMCP.Core.Services
 
             if (string.IsNullOrEmpty(outputPath))
             {
-                outputPath = Path.Combine(DeltasDir, SanitizeFileName(smr.name) + "_base.json");
+                outputPath = Path.Combine(DeltasDir, SanitizeFileName(target.Name) + "_base.json");
             }
             else
             {
@@ -126,7 +199,7 @@ namespace KoikatsuMCP.Core.Services
 
             var vertList = new List<object>(verts.Length);
             var worldVertList = new List<object>(verts.Length);
-            Transform tr = smr.transform;
+            Transform tr = target.Transform;
             for (int i = 0; i < verts.Length; i++)
             {
                 vertList.Add(Vec3ToList(verts[i]));
@@ -155,14 +228,20 @@ namespace KoikatsuMCP.Core.Services
                 {
                     { "index", i },
                     { "name", baseMesh.GetBlendShapeName(i) },
-                    { "weight", smr.GetBlendShapeWeight(i) }
+                    { "weight", target.IsSkinned ? target.SkinnedRenderer.GetBlendShapeWeight(i) : 0f }
                 });
             }
 
+            bool hasNeckSeam = IsNeckSeamMesh(target.Name);
+            bool isHeadSub = IsDescendantOf(target.Transform, chaCtrl.objHead != null ? chaCtrl.objHead.transform : null);
+
             var payload = new Dictionary<string, object>
             {
-                { "meshName", smr.name },
+                { "meshName", target.Name },
                 { "meshAssetName", baseMesh.name },
+                { "rendererType", target.RendererType },
+                { "isHeadSubMesh", isHeadSub },
+                { "supportsNeckSeamLock", hasNeckSeam },
                 { "vertexCount", verts.Length },
                 { "triangleIndexCount", tris.Length },
                 { "boundsMin", Vec3ToList(baseMesh.bounds.min) },
@@ -181,7 +260,7 @@ namespace KoikatsuMCP.Core.Services
             {
                 HashSet<int> boundary;
                 HashSet<int> neckSeam;
-                ComputeBoundaryAndNeckSeam(chaCtrl, smr, baseMesh, out boundary, out neckSeam);
+                ComputeBoundaryAndNeckSeam(chaCtrl, target, baseMesh, out boundary, out neckSeam);
                 var bList = SortedList(boundary);
                 var nList = SortedList(neckSeam);
                 payload["boundaryVertices"] = bList;
@@ -190,10 +269,10 @@ namespace KoikatsuMCP.Core.Services
                 neckSeamCount = nList.Count;
             }
 
-            if (includeWeights)
+            if (includeWeights && target.IsSkinned)
             {
                 var boneNames = new List<object>();
-                Transform[] bones = smr.bones;
+                Transform[] bones = target.SkinnedRenderer.bones;
                 if (bones != null)
                 {
                     for (int i = 0; i < bones.Length; i++)
@@ -219,12 +298,15 @@ namespace KoikatsuMCP.Core.Services
 
             // Also emit companion .obj for direct Blender sculpting with preserved vertex order
             string objPath = Path.ChangeExtension(outputPath, ".obj");
-            WriteObjFile(objPath, smr.name, verts, normals, uvs, tris);
+            WriteObjFile(objPath, target.Name, verts, normals, uvs, tris);
 
             return new Dictionary<string, object>
             {
                 { "ok", true },
-                { "meshName", smr.name },
+                { "meshName", target.Name },
+                { "rendererType", target.RendererType },
+                { "isHeadSubMesh", isHeadSub },
+                { "supportsNeckSeamLock", hasNeckSeam },
                 { "vertexCount", verts.Length },
                 { "triangleCount", tris.Length / 3 },
                 { "blendShapeCount", baseMesh.blendShapeCount },
@@ -268,18 +350,22 @@ namespace KoikatsuMCP.Core.Services
                 throw new ArgumentException("Either 'deltas' or 'deltas_path' is required.");
             }
 
-            SkinnedMeshRenderer smr = FindSkinnedMesh(chaCtrl, meshName);
-            MeshState state = GetOrCreateMeshState(chaCtrl, smr);
+            MeshTarget target = FindMeshTarget(chaCtrl, meshName);
+            MeshState state = GetOrCreateMeshState(chaCtrl, target);
             int vCount = state.OriginalVertices.Length;
 
             if (expectedVertexCount.HasValue && expectedVertexCount.Value != vCount)
             {
                 throw new ArgumentException(
-                    "Topology mismatch for '" + smr.name + "': expectedVertexCount=" + expectedVertexCount.Value
+                    "Topology mismatch for '" + target.Name + "': expectedVertexCount=" + expectedVertexCount.Value
                     + " does not match actual sharedMesh.vertexCount=" + vCount + ". Aborted to prevent mesh explosion.");
             }
 
-            var incoming = ParseAndValidateDeltas(rawDeltas, vCount, smr.name);
+            var incoming = ParseAndValidateDeltas(rawDeltas, vCount, target.Name);
+
+            // Neck-seam vertex locking applies ONLY to cf_O_face / o_body_a; independent head sub-meshes
+            // (teeth, eyelashes, eyebrows, eyes, tongue, etc.) are never artificially locked.
+            bool effectiveLockSeam = lockSeam && state.HasNeckSeam && state.NeckSeamVertices.Count > 0;
 
             int appliedNonZero = 0;
             int lockedSeamHits = 0;
@@ -293,7 +379,7 @@ namespace KoikatsuMCP.Core.Services
             {
                 int idx = kv.Key;
                 Vector3 d = kv.Value;
-                if (lockSeam && state.NeckSeamVertices.Contains(idx))
+                if (effectiveLockSeam && state.NeckSeamVertices.Contains(idx))
                 {
                     if (d.sqrMagnitude > 1e-12f) lockedSeamHits++;
                     nextDeltas[idx] = Vector3.zero;
@@ -302,8 +388,7 @@ namespace KoikatsuMCP.Core.Services
                 nextDeltas[idx] = additive ? (nextDeltas[idx] + d) : d;
             }
 
-            // Ensure locked seam vertices stay strictly zeroed even in additive mode
-            if (lockSeam)
+            if (effectiveLockSeam)
             {
                 foreach (int seamIdx in state.NeckSeamVertices)
                 {
@@ -331,12 +416,16 @@ namespace KoikatsuMCP.Core.Services
                 state.RuntimeCloneMesh.RecalculateNormals();
             }
             state.RuntimeCloneMesh.RecalculateBounds();
-            smr.sharedMesh = state.RuntimeCloneMesh;
+            target.SharedMesh = state.RuntimeCloneMesh;
 
             return new Dictionary<string, object>
             {
                 { "ok", true },
-                { "meshName", smr.name },
+                { "meshName", target.Name },
+                { "rendererType", target.RendererType },
+                { "isHeadSubMesh", state.IsHeadSubMesh },
+                { "hasNeckSeam", state.HasNeckSeam },
+                { "neckSeamLockApplied", effectiveLockSeam },
                 { "vertexCount", vCount },
                 { "modifiedVertexCount", appliedNonZero },
                 { "lockedSeamVertexCount", state.NeckSeamVertices.Count },
@@ -353,15 +442,15 @@ namespace KoikatsuMCP.Core.Services
             var resetNames = new List<object>();
 
             var idsToRemove = new List<int>();
-            foreach (var kv in _statesByRendererId)
+            foreach (var kv in _statesByTargetId)
             {
                 MeshState st = kv.Value;
                 if (string.Equals(target, "all", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(st.MeshName, target, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (st.Renderer != null && st.OriginalSharedMesh != null)
+                    if (st.Target != null && st.Target.Component != null && st.OriginalSharedMesh != null)
                     {
-                        st.Renderer.sharedMesh = st.OriginalSharedMesh;
+                        st.Target.SharedMesh = st.OriginalSharedMesh;
                     }
                     if (st.RuntimeCloneMesh != null)
                     {
@@ -373,7 +462,7 @@ namespace KoikatsuMCP.Core.Services
                 }
             }
 
-            foreach (int id in idsToRemove) _statesByRendererId.Remove(id);
+            foreach (int id in idsToRemove) _statesByTargetId.Remove(id);
 
             return new Dictionary<string, object>
             {
@@ -489,10 +578,10 @@ namespace KoikatsuMCP.Core.Services
         public Dictionary<string, object> ExportActiveDeltasPayload(string meshFilter = "all")
         {
             var outMap = new Dictionary<string, object>();
-            foreach (var kv in _statesByRendererId)
+            foreach (var kv in _statesByTargetId)
             {
                 MeshState st = kv.Value;
-                if (st.Renderer == null || st.CurrentDeltas == null) continue;
+                if (st.Target == null || st.Target.Component == null || st.CurrentDeltas == null) continue;
                 if (!string.Equals(meshFilter, "all", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(st.MeshName, meshFilter, StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -512,6 +601,45 @@ namespace KoikatsuMCP.Core.Services
                         { "deltas", sparse }
                     };
                 }
+            }
+            return outMap;
+        }
+
+        /// <summary>
+        /// Collects dense per-vertex deltas for all active modified meshes under the active character's head hierarchy
+        /// in the format { "cf_O_face": [[dx,dy,dz], ...], "cf_O_tooth": [[dx,dy,dz], ...] } for head_zipmod_builder.py.
+        /// </summary>
+        public Dictionary<string, object> ExportActiveHeadDeltasDense(ChaControl chaCtrl)
+        {
+            var outMap = new Dictionary<string, object>(StringComparer.Ordinal);
+            if (chaCtrl == null) return outMap;
+
+            Transform headRoot = chaCtrl.objHead != null ? chaCtrl.objHead.transform : null;
+            foreach (var kv in _statesByTargetId)
+            {
+                MeshState st = kv.Value;
+                if (st.Target == null || st.Target.Component == null || st.CurrentDeltas == null) continue;
+                bool isHead = st.IsHeadSubMesh || IsDescendantOf(st.Target.Transform, headRoot);
+                if (!isHead) continue;
+
+                bool anyNonZero = false;
+                for (int i = 0; i < st.CurrentDeltas.Length; i++)
+                {
+                    if (st.CurrentDeltas[i].sqrMagnitude > 1e-12f)
+                    {
+                        anyNonZero = true;
+                        break;
+                    }
+                }
+                if (!anyNonZero) continue;
+
+                var dense = new List<object>(st.CurrentDeltas.Length);
+                for (int i = 0; i < st.CurrentDeltas.Length; i++)
+                {
+                    Vector3 d = st.CurrentDeltas[i];
+                    dense.Add(new List<object> { d.x, d.y, d.z });
+                }
+                outMap[st.MeshName] = dense;
             }
             return outMap;
         }
@@ -563,17 +691,19 @@ namespace KoikatsuMCP.Core.Services
             try { ResetMeshVertexDeltas("all"); } catch { }
         }
 
-        private MeshState GetOrCreateMeshState(ChaControl chaCtrl, SkinnedMeshRenderer smr)
+        private MeshState GetOrCreateMeshState(ChaControl chaCtrl, MeshTarget target)
         {
-            int id = smr.GetInstanceID();
+            int id = target.InstanceId;
             MeshState state;
-            if (_statesByRendererId.TryGetValue(id, out state) && state.Renderer == smr && state.RuntimeCloneMesh != null)
+            if (_statesByTargetId.TryGetValue(id, out state) &&
+                state.Target != null && state.Target.Component == target.Component &&
+                state.RuntimeCloneMesh != null)
             {
                 return state;
             }
 
-            Mesh orig = smr.sharedMesh;
-            if (orig == null) throw new InvalidOperationException("SkinnedMeshRenderer '" + smr.name + "' has null sharedMesh.");
+            Mesh orig = target.SharedMesh;
+            if (orig == null) throw new InvalidOperationException(target.RendererType + " '" + target.Name + "' has null sharedMesh.");
 
             Mesh clone = UnityEngine.Object.Instantiate(orig);
             clone.name = orig.name + "_MCPDelta";
@@ -581,22 +711,115 @@ namespace KoikatsuMCP.Core.Services
 
             HashSet<int> boundary;
             HashSet<int> neckSeam;
-            ComputeBoundaryAndNeckSeam(chaCtrl, smr, orig, out boundary, out neckSeam);
+            ComputeBoundaryAndNeckSeam(chaCtrl, target, orig, out boundary, out neckSeam);
+
+            bool hasNeckSeam = IsNeckSeamMesh(target.Name);
+            bool isHeadSub = IsDescendantOf(target.Transform, chaCtrl.objHead != null ? chaCtrl.objHead.transform : null);
 
             state = new MeshState
             {
-                Renderer = smr,
-                MeshName = smr.name,
+                Target = target,
+                MeshName = target.Name,
                 OriginalSharedMesh = orig,
                 RuntimeCloneMesh = clone,
                 OriginalVertices = (Vector3[])orig.vertices.Clone(),
                 OriginalNormals = orig.normals != null ? (Vector3[])orig.normals.Clone() : new Vector3[orig.vertexCount],
                 CurrentDeltas = new Vector3[orig.vertexCount],
                 BoundaryVertices = boundary,
-                NeckSeamVertices = neckSeam
+                NeckSeamVertices = neckSeam,
+                HasNeckSeam = hasNeckSeam,
+                IsHeadSubMesh = isHeadSub
             };
-            _statesByRendererId[id] = state;
+            _statesByTargetId[id] = state;
             return state;
+        }
+
+        private static List<MeshTarget> CollectMeshTargets(ChaControl chaCtrl, bool includeInactive)
+        {
+            var targets = new List<MeshTarget>();
+            var seenGoIds = new HashSet<int>();
+
+            SkinnedMeshRenderer[] smrs = chaCtrl.GetComponentsInChildren<SkinnedMeshRenderer>(includeInactive);
+            for (int i = 0; i < smrs.Length; i++)
+            {
+                SkinnedMeshRenderer smr = smrs[i];
+                if (smr == null || smr.sharedMesh == null) continue;
+                if (IsPreviewObject(smr.transform)) continue;
+                seenGoIds.Add(smr.gameObject.GetInstanceID());
+                targets.Add(new MeshTarget
+                {
+                    Component = smr,
+                    SkinnedRenderer = smr,
+                    RenderComponent = smr
+                });
+            }
+
+            MeshFilter[] filters = chaCtrl.GetComponentsInChildren<MeshFilter>(includeInactive);
+            for (int i = 0; i < filters.Length; i++)
+            {
+                MeshFilter mf = filters[i];
+                if (mf == null || mf.sharedMesh == null) continue;
+                if (IsPreviewObject(mf.transform)) continue;
+                if (seenGoIds.Contains(mf.gameObject.GetInstanceID())) continue;
+                MeshRenderer mr = mf.GetComponent<MeshRenderer>();
+                targets.Add(new MeshTarget
+                {
+                    Component = mf,
+                    StaticFilter = mf,
+                    RenderComponent = mr
+                });
+            }
+
+            return targets;
+        }
+
+        private static bool IsPreviewObject(Transform tr)
+        {
+            Transform cur = tr;
+            while (cur != null)
+            {
+                if (cur.name != null && cur.name.StartsWith("KoikatsuMCP_Preview_", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                cur = cur.parent;
+            }
+            return false;
+        }
+
+        private static MeshTarget FindMeshTarget(ChaControl chaCtrl, string meshName)
+        {
+            List<MeshTarget> all = CollectMeshTargets(chaCtrl, true);
+            Transform headRoot = chaCtrl.objHead != null ? chaCtrl.objHead.transform : null;
+
+            MeshTarget exactHead = null;
+            MeshTarget exactActive = null;
+            MeshTarget exactAny = null;
+            MeshTarget partial = null;
+
+            for (int i = 0; i < all.Count; i++)
+            {
+                MeshTarget t = all[i];
+                Mesh m = t.SharedMesh;
+                if (m == null) continue;
+
+                bool isExact = string.Equals(t.Name, meshName, StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(m.name, meshName, StringComparison.OrdinalIgnoreCase);
+                if (isExact)
+                {
+                    if (exactHead == null && IsDescendantOf(t.Transform, headRoot)) exactHead = t;
+                    if (exactActive == null && t.IsActiveAndEnabled) exactActive = t;
+                    if (exactAny == null) exactAny = t;
+                }
+                else if (partial == null && t.Name.IndexOf(meshName, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    partial = t;
+                }
+            }
+
+            MeshTarget chosen = exactHead ?? exactActive ?? exactAny ?? partial;
+            if (chosen != null) return chosen;
+            throw new InvalidOperationException("Mesh '" + meshName + "' not found on active character. Call list_character_meshes.");
         }
 
         private static Dictionary<int, Vector3> ParseAndValidateDeltas(object rawDeltas, int expectedCount, string meshName)
@@ -676,7 +899,7 @@ namespace KoikatsuMCP.Core.Services
 
         private static void ComputeBoundaryAndNeckSeam(
             ChaControl chaCtrl,
-            SkinnedMeshRenderer smr,
+            MeshTarget target,
             Mesh mesh,
             out HashSet<int> boundaryVertices,
             out HashSet<int> neckSeamVertices)
@@ -735,38 +958,39 @@ namespace KoikatsuMCP.Core.Services
                 foreach (int vIdx in groupToVerts[g]) boundaryVertices.Add(vIdx);
             }
 
-            // Identify neck seam vertices specifically on face (cf_O_face) and body (o_body_a)
-            string nameLower = (smr.name ?? string.Empty).ToLowerInvariant();
-            bool isFace = nameLower.Contains("face");
-            bool isBody = nameLower.Contains("body");
-
-            if (!isFace && !isBody)
+            // Only cf_O_face and o_body_a have a head-neck seam; independent sub-meshes (teeth, eyelashes, eyebrows, etc.)
+            // intentionally keep neckSeamVertices empty so sculpting them is never blocked by boundary locking.
+            if (!IsNeckSeamMesh(target.Name))
             {
-                // For other meshes, open boundary vertices are preserved as seam candidates
-                foreach (int idx in boundaryVertices) neckSeamVertices.Add(idx);
                 return;
             }
 
-            // First try spatial proximity against the actual neck bone (cf_j_neck / cf_s_neck / cf_j_head)
+            string nameLower = (target.Name ?? string.Empty).ToLowerInvariant();
+            bool isFace = nameLower.Contains("face");
+            bool isBody = nameLower.Contains("body");
+
             Transform neckBone = CameraCaptureService.FindTransformRecursive(
                 chaCtrl.objBodyBone != null ? chaCtrl.objBodyBone.transform : chaCtrl.transform, "cf_j_neck");
             Transform headBone = CameraCaptureService.FindTransformRecursive(
                 chaCtrl.objBodyBone != null ? chaCtrl.objBodyBone.transform : chaCtrl.transform, "cf_j_head");
 
-            // Compute baked world bounds so neck height works regardless of local mesh origin
-            Mesh baked = new Mesh();
+            Mesh baked = target.IsSkinned ? new Mesh() : null;
             try
             {
-                smr.BakeMesh(baked);
-                Vector3[] bakedVerts = baked.vertices;
-                Transform tr = smr.transform;
+                Vector3[] evalVerts = verts;
+                if (target.IsSkinned && baked != null)
+                {
+                    target.SkinnedRenderer.BakeMesh(baked);
+                    evalVerts = baked.vertices;
+                }
+                Transform tr = target.Transform;
 
                 float minY = float.MaxValue;
                 float maxY = float.MinValue;
                 foreach (int idx in boundaryVertices)
                 {
-                    if (idx >= bakedVerts.Length) continue;
-                    float wy = tr.TransformPoint(bakedVerts[idx]).y;
+                    if (idx >= evalVerts.Length) continue;
+                    float wy = tr.TransformPoint(evalVerts[idx]).y;
                     if (wy < minY) minY = wy;
                     if (wy > maxY) maxY = wy;
                 }
@@ -776,11 +1000,10 @@ namespace KoikatsuMCP.Core.Services
 
                 foreach (int idx in boundaryVertices)
                 {
-                    if (idx >= bakedVerts.Length) continue;
-                    Vector3 wp = tr.TransformPoint(bakedVerts[idx]);
+                    if (idx >= evalVerts.Length) continue;
+                    Vector3 wp = tr.TransformPoint(evalVerts[idx]);
                     if (isFace)
                     {
-                        // Bottom open ring of cf_O_face meets the neck around/below headBone
                         if (wp.y <= Math.Max(minY + 0.045f, headY - 0.005f))
                         {
                             neckSeamVertices.Add(idx);
@@ -788,7 +1011,6 @@ namespace KoikatsuMCP.Core.Services
                     }
                     else if (isBody)
                     {
-                        // Top open ring of o_body_a meets the head at the neck
                         if (wp.y >= Math.Min(maxY - 0.045f, neckY - 0.02f))
                         {
                             neckSeamVertices.Add(idx);
@@ -798,7 +1020,6 @@ namespace KoikatsuMCP.Core.Services
             }
             catch
             {
-                // Fallback to local Y bounds if BakeMesh fails
                 Bounds b = mesh.bounds;
                 foreach (int idx in boundaryVertices)
                 {
@@ -809,7 +1030,7 @@ namespace KoikatsuMCP.Core.Services
             }
             finally
             {
-                UnityEngine.Object.Destroy(baked);
+                if (baked != null) UnityEngine.Object.Destroy(baked);
             }
         }
 

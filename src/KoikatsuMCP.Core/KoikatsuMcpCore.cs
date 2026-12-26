@@ -51,7 +51,7 @@ namespace KoikatsuMCP.Core
             _materialService = new MaterialEditorService(_host, _context);
             _cameraService = new CameraCaptureService(_host, _context, _coroutines);
             _customPreviewService = new CustomPreviewService(_host, _context);
-            _zipmodService = new ZipmodService(_host, _env);
+            _zipmodService = new ZipmodService(_host, _env, _context, _meshDeltaService);
 
             string instructions =
                 "KoikatsuMCP v2 controls Koikatsu (Unity 5.6.2f1 / BepInEx 5) CharaMaker live over Streamable HTTP (/mcp). " +
@@ -781,7 +781,7 @@ namespace KoikatsuMCP.Core
             _mcp.Register(new ToolDefinition
             {
                 Name = "list_character_meshes",
-                Description = "Lists all SkinnedMeshRenderers on the active character (name, vertexCount, bounds, materials, blendShapeCount, active delta flag).",
+                Description = "Lists all SkinnedMeshRenderers and MeshFilters on the active character (name, rendererType, isHeadSubMesh, supportsNeckSeamLock, vertexCount, bounds, materials, blendShapeCount, active delta flag).",
                 InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
                 {
                     { "include_inactive", SchemaBuilder.Prop("boolean", "Include inactive renderers (default false)") }
@@ -811,7 +811,7 @@ namespace KoikatsuMCP.Core
             _mcp.Register(new ToolDefinition
             {
                 Name = "apply_mesh_vertex_deltas",
-                Description = "Applies topology-validated vertex deltas to a character mesh (e.g. cf_O_face, o_body_a) in real time without restart, protecting neck seam vertices.",
+                Description = "Applies topology-validated vertex deltas to a character mesh (cf_O_face, o_body_a, or head sub-meshes such as cf_O_tooth, cf_O_eyeline, cf_O_eyeline_low, cf_O_mayuge) in real time without restart; neck-seam locking applies only to cf_O_face and o_body_a.",
                 InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
                 {
                     { "mesh_name", SchemaBuilder.Prop("string", "Target SkinnedMeshRenderer name (default: cf_O_face)") },
@@ -969,6 +969,27 @@ namespace KoikatsuMCP.Core
                 }, "part_type", "part_id", "display_name", "mesh_fbx_or_json", "manifest_guid", "output_zipmod_path"),
                 // Runs Python builder on HTTP background thread so Unity main thread never blocks
                 Handler = args => ToolResult.Json(_zipmodService.BuildZipmod(args))
+            });
+
+            _mcp.Register(new ToolDefinition
+            {
+                Name = "build_head_zipmod",
+                Description = "Clones a vanilla donor head .unity3d, applies lossless in-place XYZ vertex deltas (preserving normals, UVs, weights, and all m_Shapes blendshapes) from live head mesh deltas or a preset JSON, validates the rebuilt Unity 5.6.2f1 Sideloader bo_head .zipmod, and optionally deploys to mods/.",
+                InputSchema = SchemaBuilder.Object(new Dictionary<string, object>
+                {
+                    { "head_id", SchemaBuilder.Prop("integer", "New bo_head ID (recommended >= 900 to avoid vanilla/mod collisions)") },
+                    { "display_name", SchemaBuilder.Prop("string", "Display name shown in CharaMaker Head Type list") },
+                    { "guid", SchemaBuilder.Prop("string", "Unique Sideloader manifest GUID (e.g. com.example.custom_head_901)") },
+                    { "donor_head_id", SchemaBuilder.Prop("integer", "Optional donor bo_head ID to clone (defaults to active character's current head_id)") },
+                    { "preset_path", SchemaBuilder.Prop("string", "Optional JSON path of mesh deltas/preset under UserData/mcp/mesh_deltas; omit to auto-collect all active live head sub-mesh deltas") },
+                    { "output_zipmod_path", SchemaBuilder.Prop("string", "Optional output .zipmod path under UserData/mcp/zipmod_out (auto-named if omitted)") },
+                    { "deploy_to_mods", SchemaBuilder.Prop("boolean", "Copy built .zipmod to top-level Koikatsu mods/ folder (default false; requires game restart)") },
+                    { "overwrite", SchemaBuilder.Prop("boolean", "Allow overwriting an existing .zipmod in mods/ when deploy_to_mods=true (default true)") },
+                    { "author", SchemaBuilder.Prop("string", "Optional manifest author (default: KoikatsuMCP)") },
+                    { "version", SchemaBuilder.Prop("string", "Optional manifest version (default: 1.0.0)") }
+                }, "head_id", "display_name", "guid"),
+                // Collects donor/deltas on main thread briefly, then executes Python builder on worker thread
+                Handler = args => ToolResult.Json(_zipmodService.BuildHeadZipmod(args))
             });
 
             // =====================================================================

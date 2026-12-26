@@ -63,7 +63,7 @@ if ($CoreOnly) {
     Copy-Item $loaderDll (Join-Path $PluginTargetDir "KoikatsuMCP.dll") -Force
     Copy-Item $coreDll (Join-Path $PluginTargetDir "KoikatsuMCP.Core.dll") -Force
 
-    $blenderFiles = @("import_kk_reference.py", "export_kk_part.py", "zipmod_builder.py", "requirements.txt")
+    $blenderFiles = @("import_kk_reference.py", "export_kk_part.py", "zipmod_builder.py", "head_zipmod_builder.py", "requirements.txt")
     foreach ($bf in $blenderFiles) {
         $srcFile = Join-Path (Join-Path $RepoRoot "blender_tools") $bf
         if (Test-Path $srcFile) {

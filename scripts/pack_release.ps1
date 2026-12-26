@@ -130,6 +130,7 @@ $pluginEntries = [ordered]@{
     "BepInEx/plugins/KoikatsuMCP/blender_tools/import_kk_reference.py" = Join-Path $RepoRoot "blender_tools\import_kk_reference.py"
     "BepInEx/plugins/KoikatsuMCP/blender_tools/export_kk_part.py"      = Join-Path $RepoRoot "blender_tools\export_kk_part.py"
     "BepInEx/plugins/KoikatsuMCP/blender_tools/zipmod_builder.py"      = Join-Path $RepoRoot "blender_tools\zipmod_builder.py"
+    "BepInEx/plugins/KoikatsuMCP/blender_tools/head_zipmod_builder.py" = Join-Path $RepoRoot "blender_tools\head_zipmod_builder.py"
     "BepInEx/plugins/KoikatsuMCP/blender_tools/requirements.txt"       = Join-Path $RepoRoot "blender_tools\requirements.txt"
 }
 $pluginForbidden = @(

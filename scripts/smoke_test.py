@@ -127,7 +127,7 @@ def wait_for_maker(client, timeout_sec=90):
 def run_tests(base_url, proof_dir, expect_hot_reload=False):
     client = McpClient(base_url)
 
-    print("[1/19] Testing /health & MCP initialize / tools/list / ping...")
+    print("[1/20] Testing /health & MCP initialize / tools/list / ping...")
     code, health = client.http_json("GET", "/health")
     assert code == 200 and health["ok"], f"/health failed: {health}"
 
@@ -171,13 +171,15 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         "list_part_catalog",
         "get_hair_parts", "set_hair_parts",
         "get_face_parts", "set_face_parts",
+        # v2.2 custom head zipmod pipeline
+        "build_head_zipmod",
     }
     missing = required - tool_names
     assert not missing, f"Missing required MCP tools: {missing}"
     assert client.call_tool("ping")["pong"] is True
     print(f"  PASS ({len(tool_names)} MCP tools registered)")
 
-    print("[2/19] Waiting for CharaMaker active character...")
+    print("[2/20] Waiting for CharaMaker active character...")
     st = wait_for_maker(client)
     print(f"  PASS (scene={st['activeScene']}, char='{st['characterName']}', ME={st['materialEditorAvailable']}, ABMX={st['abmxAvailable']}, HairAcc={st['hairAccessoryCustomizerAvailable']})")
     assert st["faceParamCount"] == 52 and st["bodyParamCount"] == 44
@@ -185,7 +187,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     for env_key in ("pluginDir", "gameRootDir", "modsDir", "userDataMcpDir", "blenderToolsDir", "blenderTools", "detectedBlenderExe", "detectedPythonExe", "pythonZipmodReady"):
         assert env_key in st, f"get_status missing Wave 2 environment key: {env_key}"
 
-    print("[3/19] v1: Testing save_snapshot (v3 schema) & list_snapshots...")
+    print("[3/20] v1: Testing save_snapshot (v3 schema) & list_snapshots...")
     snap_name = "smoke_v2_baseline"
     snap = client.call_tool("save_snapshot", {"name": snap_name, "saveToDisk": True})
     assert snap["ok"] and snap["faceCount"] == 52 and snap["bodyCount"] == 44
@@ -198,7 +200,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert any(s["name"] == snap_name for s in client.call_tool("list_snapshots")["snapshots"])
     print(f"  PASS (saved {snap['filePath']})")
 
-    print("[4/19] v1: Testing get_face_params & set_face_params...")
+    print("[4/20] v1: Testing get_face_params & set_face_params...")
     face_before = client.call_tool("get_face_params")
     orig_34 = next(p["value"] for p in face_before["params"] if p["index"] == 34)
     test_34 = round(0.87 if abs(orig_34 - 0.87) > 0.05 else 0.33, 3)
@@ -208,7 +210,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert abs(cur_34 - test_34) < 1e-3
     print(f"  PASS (face[34]: {orig_34} -> {cur_34})")
 
-    print("[5/19] v1: Testing get_body_params & set_body_params...")
+    print("[5/20] v1: Testing get_body_params & set_body_params...")
     body_before = client.call_tool("get_body_params")
     orig_0 = next(p["value"] for p in body_before["params"] if p["index"] == 0)
     test_0 = round(0.77 if abs(orig_0 - 0.77) > 0.05 else 0.42, 3)
@@ -217,14 +219,14 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert abs(cur_0 - test_0) < 1e-3
     print(f"  PASS (body[0]: {orig_0} -> {cur_0})")
 
-    print("[6/19] v1: Testing restore_snapshot rollback...")
+    print("[6/20] v1: Testing restore_snapshot rollback...")
     assert client.call_tool("restore_snapshot", {"name": snap_name})["ok"]
     r34 = next(p["value"] for p in client.call_tool("get_face_params")["params"] if p["index"] == 34)
     r0 = next(p["value"] for p in client.call_tool("get_body_params")["params"] if p["index"] == 0)
     assert abs(r34 - orig_34) < 1e-3 and abs(r0 - orig_0) < 1e-3
     print(f"  PASS (face[34]={r34}, body[0]={r0} restored)")
 
-    print("[7/19] v1: Testing Material Editor (list, get_properties, set color/float/tex/shader + reset)...")
+    print("[7/20] v1: Testing Material Editor (list, get_properties, set color/float/tex/shader + reset)...")
     mats = client.call_tool("list_materials")
     assert mats["materialCount"] > 0 and client.call_tool("list_shaders")["count"] > 0
     target_mat, target_props = None, None
@@ -254,7 +256,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         assert client.call_tool("reset_material_property", {**bt, "propertyType": pt, "propertyName": pn})["ok"]
     print(f"  PASS ({target_mat['objectType']}[{target_mat['slot']}]:{target_mat['materialName']})")
 
-    print("[8/19] v1+v2: Testing get_camera, set_camera presets, & capture_screenshot...")
+    print("[8/20] v1+v2: Testing get_camera, set_camera presets, & capture_screenshot...")
     cam = client.call_tool("set_camera", {"preset": "face_34_left"})
     assert cam["ok"] and abs(cam["yaw"] - 145.0) < 1.0
     cam_read = client.call_tool("get_camera")
@@ -263,7 +265,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert shot_meta["ok"] and base64.b64decode(b64_png)[:8] == b"\x89PNG\r\n\x1a\n"
     print(f"  PASS (yaw={cam_read['yaw']}, fov={cam_read['fov']}, screenshot={shot_meta['bytes']}B)")
 
-    print("[9/19] v2 Smoke #1: Testing capture_turnaround (face & full 4-view + 2x2 contact sheet)...")
+    print("[9/20] v2 Smoke #1: Testing capture_turnaround (face & full 4-view + 2x2 contact sheet)...")
     ta_face = client.call_tool("capture_turnaround", {
         "mode": "face",
         "angles": ["front", "34_left", "side_left", "back"],
@@ -287,7 +289,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert ta_full["ok"] and len(ta_full["images"]) == 4 and os.path.isfile(ta_full["gridPath"])
     print(f"  PASS (face grid={ta_face['gridPath']}, full grid={ta_full['gridPath']})")
 
-    print("[10/19] v2 Smoke #2: Testing accessories + set_accessory_transform + HairAccessoryCustomizer...")
+    print("[10/20] v2 Smoke #2: Testing accessories + set_accessory_transform + HairAccessoryCustomizer...")
     acc_all = client.call_tool("list_accessories", {"include_empty": True})
     assert acc_all["ok"] and acc_all["totalSlots"] >= 20
     # Find an empty slot so we don't clobber an existing slot
@@ -322,7 +324,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert un_eq["ok"] and un_eq["type"] == 120
     print(f"  PASS (slot={empty_slot}: equip ao_head#20, 0.1mm transform, color, HairAccessoryCustomizer matchHair=True/gloss=False, unequip)")
 
-    print("[11/19] v2 Smoke #3: Testing KKABMX face + body bones & snapshot rollback...")
+    print("[11/20] v2 Smoke #3: Testing KKABMX face + body bones & snapshot rollback...")
     head_bones = client.call_tool("list_abmx_bones", {"category": "head"})
     body_bones = client.call_tool("list_abmx_bones", {"category": "body"})
     limb_bones = client.call_tool("list_abmx_bones", {"category": "limbs"})
@@ -350,7 +352,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert abs(abmx_restored["modifiers"][0]["scale"][0] - orig_head_scl[0]) < 1e-3
     print(f"  PASS (bones head={head_bones['count']}, body={body_bones['count']}, limbs={limb_bones['count']}; cf_s_head/waist/shoulders modified & rolled back)")
 
-    print("[12/19] v2 Smoke #4: Testing face & body mesh vertex deltas + neck seam protection + preset + body preview mode...")
+    print("[12/20] v2 Smoke #4: Testing face & body mesh vertex deltas + neck seam protection + preset + body preview mode...")
     meshes = client.call_tool("list_character_meshes")
     mesh_names = {m["name"] for m in meshes["meshes"]}
     assert "cf_O_face" in mesh_names and "o_body_a" in mesh_names, f"Expected cf_O_face & o_body_a in {mesh_names}"
@@ -411,7 +413,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         os.remove(preset_res["filePath"])
     print(f"  PASS (face seam={face_exp['neckSeamVertexCount']}, body seam={body_exp['neckSeamVertexCount']}; 5/5 seam deltas locked; preset+reset OK)")
 
-    print("[13/19] v2 Smoke #5: Testing export_rig_reference + live preview_custom_mesh + turnaround + clear...")
+    print("[13/20] v2 Smoke #5: Testing export_rig_reference + live preview_custom_mesh + turnaround + clear...")
     ref_dir = os.path.join(proof_dir, "rig_ref")
     rig_res = client.call_tool("export_rig_reference", {"output_dir": ref_dir, "include_body": True, "include_existing_hair": False})
     assert rig_res["ok"] and rig_res["boneCount"] >= 10 and os.path.isfile(rig_res["rigReferencePath"])
@@ -454,7 +456,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert clr_res["ok"] and clr_res["removedCount"] == 1
     print(f"  PASS (rig bones={rig_res['boneCount']}, preview attached -> 4-view grid={ta_prev['gridPath']} -> cleared & hair restored)")
 
-    print("[14/19] v2 Smoke #6: Testing build_zipmod for ao_head & bo_hair_o + full integrity validation...")
+    print("[14/20] v2 Smoke #6: Testing build_zipmod for ao_head & bo_hair_o + full integrity validation...")
     zip_acc = os.path.join(proof_dir, "test_ao_head_950901.zipmod")
     zip_hair = os.path.join(proof_dir, "test_bo_hair_o_950902.zipmod")
 
@@ -485,7 +487,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert z2["validation"]["manifest"]["valid"] and z2["validation"]["csv"]["valid"] and z2["validation"]["unity3d"]["valid"]
     print(f"  PASS (ao_head={z1['zipmodBytes']}B [{z1['backend']}], bo_hair_o={z2['zipmodBytes']}B; manifest+CSV+UnityFS+UnityPy verified)")
 
-    print("[15/19] v2.1: Testing get_expression & set_expression (partial update, blink off, clamp guard)...")
+    print("[15/20] v2.1: Testing get_expression & set_expression (partial update, blink off, clamp guard)...")
     expr_orig = client.call_tool("get_expression")
     assert expr_orig["ok"] and expr_orig["eyebrow_max_ptn"] > 0 and expr_orig["eyes_max_ptn"] > 0 and expr_orig["mouth_max_ptn"] > 0
     assert "ranges" in expr_orig and "eyebrow_ptn" in expr_orig["ranges"]
@@ -525,7 +527,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert len(expr_clamp.get("warnings", [])) >= 2
     print(f"  PASS (eyebrow 0..{expr_orig['eyebrow_max_ptn']}, eyes 0..{expr_orig['eyes_max_ptn']}, mouth 0..{expr_orig['mouth_max_ptn']}; blink/open/gaze/clamp OK)")
 
-    print("[16/19] v2.1: Testing list_part_catalog across all 13 aliases (pagination, search, mod metadata)...")
+    print("[16/20] v2.1: Testing list_part_catalog across all 13 aliases (pagination, search, mod metadata)...")
     catalog_aliases = [
         "hair_back", "hair_front", "hair_side", "hair_ext",
         "head", "eyebrow", "eyelashes", "eye",
@@ -559,7 +561,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     assert bad_cat_res.get("isError") is True
     print(f"  PASS (all 13 categories populated, pagination+limit cap 200+search '{needle}' verified)")
 
-    print("[17/19] v2.1: Testing get/set_hair_parts, get/set_face_parts & unified v3 snapshot rollback...")
+    print("[17/20] v2.1: Testing get/set_hair_parts, get/set_face_parts & unified v3 snapshot rollback...")
     hair_orig = client.call_tool("get_hair_parts")
     face_orig = client.call_tool("get_face_parts")
     assert hair_orig["ok"] and len(hair_orig["parts"]) == 4 and face_orig["ok"]
@@ -676,7 +678,68 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
     # Clean up baseline snapshot
     client.call_tool("delete_snapshot", {"name": snap_name})
 
-    print("[18/19] Testing hot-reload policy (POST /admin/reload & reload_core guard)...")
+    print("[18/20] v2.2: Testing head sub-mesh deltas (cf_O_tooth/eyeline/face) + snapshot + build_head_zipmod + reset...")
+    all_meshes = client.call_tool("list_character_meshes", {"include_inactive": True})
+    mesh_by_name = {m["name"]: m for m in all_meshes["meshes"]}
+    for sub in ("cf_O_face", "cf_O_tooth", "cf_O_eyeline", "cf_O_eyeline_low", "cf_O_mayuge"):
+        assert sub in mesh_by_name, f"Expected head sub-mesh '{sub}' in list_character_meshes"
+        assert mesh_by_name[sub]["isHeadSubMesh"] is True
+    assert mesh_by_name["cf_O_face"]["supportsNeckSeamLock"] is True
+    assert mesh_by_name["cf_O_tooth"]["supportsNeckSeamLock"] is False
+    assert mesh_by_name["cf_O_eyeline"]["supportsNeckSeamLock"] is False
+
+    tooth_exp = client.call_tool("export_mesh_base", {"mesh_name": "cf_O_tooth", "include_seam_mask": True})
+    assert tooth_exp["ok"] and tooth_exp["neckSeamVertexCount"] == 0 and tooth_exp["supportsNeckSeamLock"] is False
+    assert os.path.isfile(tooth_exp["outputPath"]) and os.path.isfile(tooth_exp["objPath"])
+
+    # Apply subtle deltas to cf_O_tooth, cf_O_eyeline, and cf_O_face (non-seam) with lock_seam_vertices=True
+    tooth_deltas = {str(i): [0.0, 0.0005, 0.0005] for i in range(10)}
+    dt = client.call_tool("apply_mesh_vertex_deltas", {"mesh_name": "cf_O_tooth", "deltas": tooth_deltas, "lock_seam_vertices": True})
+    assert dt["ok"] and dt["modifiedVertexCount"] == 10 and dt["lockedSeamDeltasSuppressed"] == 0 and dt["neckSeamLockApplied"] is False
+
+    eyeline_deltas = {str(i): [0.0, 0.0003, 0.0] for i in range(5)}
+    de = client.call_tool("apply_mesh_vertex_deltas", {"mesh_name": "cf_O_eyeline", "deltas": eyeline_deltas, "lock_seam_vertices": True})
+    assert de["ok"] and de["modifiedVertexCount"] == 5 and de["lockedSeamDeltasSuppressed"] == 0 and de["neckSeamLockApplied"] is False
+
+    face_sub_deltas = {str(idx): [0.0, 0.0004, 0.0004] for idx in non_seam_face[:8]}
+    dfs = client.call_tool("apply_mesh_vertex_deltas", {"mesh_name": "cf_O_face", "deltas": face_sub_deltas, "lock_seam_vertices": True})
+    assert dfs["ok"] and dfs["modifiedVertexCount"] == 8 and dfs["neckSeamLockApplied"] is True
+
+    # Verify snapshot saves & restores extended head sub-mesh deltas
+    sub_snap = "smoke_v22_head_sub"
+    client.call_tool("save_snapshot", {"name": sub_snap, "saveToDisk": False})
+    assert client.call_tool("reset_mesh_vertex_deltas", {"mesh_name": "all"})["resetCount"] == 3
+    sub_rst = client.call_tool("restore_snapshot", {"name": sub_snap})
+    assert sub_rst["ok"] and sub_rst["restoredMeshDeltaCount"] == 3
+    client.call_tool("delete_snapshot", {"name": sub_snap})
+
+    # Build & validate lossless donor head .zipmod directly from live head sub-mesh deltas
+    zip_head = os.path.join(proof_dir, "test_bo_head_950.zipmod")
+    hz = client.call_tool("build_head_zipmod", {
+        "head_id": 950,
+        "display_name": "MCP Smoke Head",
+        "guid": "koikatsumcp.smoke.bo_head_950",
+        "output_zipmod_path": zip_head,
+        "deploy_to_mods": False,
+    })
+    assert hz["ok"] and hz["usedLiveDeltas"] is True and os.path.isfile(zip_head)
+    assert hz["patchedMeshCount"] == 3
+    assert hz["validation"]["manifest"]["valid"] is True
+    assert hz["validation"]["csv"]["valid"] is True and hz["validation"]["csv"]["columns"] == 17
+    assert hz["validation"]["unity3d"]["valid"] is True
+    for mname in ("cf_O_face", "cf_O_tooth", "cf_O_eyeline"):
+        mv = hz["validation"]["unity3d"]["patchedMeshes"][mname]
+        assert mv["valid"] is True and mv["aabbVerified"] is True and mv["blendShapeChannels"] > 0
+
+    # Cleanly reset all modified head sub-meshes and confirm clean state
+    rst_all = client.call_tool("reset_mesh_vertex_deltas", {"mesh_name": "all"})
+    assert rst_all["ok"] and rst_all["resetCount"] == 3
+    post_meshes = {m["name"]: m for m in client.call_tool("list_character_meshes", {"include_inactive": True})["meshes"]}
+    assert post_meshes["cf_O_tooth"]["hasActiveDeltas"] is False
+    assert post_meshes["cf_O_face"]["hasActiveDeltas"] is False
+    print(f"  PASS (head sub-meshes cf_O_face/tooth/eyeline sculpted, snapshot-restored, bo_head#950={hz['zipmodBytes']}B validated w/ m_Shapes intact, reset OK)")
+
+    print("[19/20] Testing hot-reload policy (POST /admin/reload & reload_core guard)...")
     before_gen = client.call_tool("ping")["coreLoadCount"]
     if expect_hot_reload:
         code, reload_resp = client.http_json("POST", "/admin/reload")
@@ -697,7 +760,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
             assert rc_res.get("isError") is True, "reload_core bypassed EnableHotReload=false guard!"
             print("  PASS (default production guard: /admin/reload -> 403 & reload_core -> isError=True)")
 
-    print("[19/19] Testing security guards (Origin/Host/404 JSON/PathGuard), errors, & 6x concurrency...")
+    print("[20/20] Testing security guards (Origin/Host/404 JSON/PathGuard), errors, & 6x concurrency...")
     parsed_base = urllib.parse.urlparse(base_url)
     host_addr = parsed_base.hostname or "127.0.0.1"
     host_port = parsed_base.port or 8765
@@ -773,7 +836,7 @@ def run_tests(base_url, proof_dir, expect_hot_reload=False):
         assert all(ex.map(worker, range(6)))
     print("  PASS (Origin/Host 403, 404 valid JSON, PathGuard traversal block, 405, -32700, -32602, & 6x concurrency)")
 
-    print("\nALL 19 v1+v2 E2E SMOKE TEST SUITES PASSED!")
+    print("\nALL 20 v1+v2 E2E SMOKE TEST SUITES PASSED!")
 
 
 if __name__ == "__main__":
